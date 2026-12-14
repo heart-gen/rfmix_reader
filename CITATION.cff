@@ -9,16 +9,17 @@ message: >-
 type: software
 authors:
   - given-names: Kynon J M
-    name-particle:
     family-names: Benjamin
     email: heartgen.lab@gmail.com
-    affiliation: Lieber Institute for Brain Development
+    affiliation: Northwestern University
     orcid: 'https://orcid.org/0000-0003-2016-4646'
 identifiers:
   - type: doi
-    value: 10.5281/zenodo.12629788
+    value: 10.5281/zenodo.12629787
+    description: Zenodo concept DOI (all versions; resolves to the latest)
   - type: doi
     value: 10.1101/2024.07.13.603370
+    description: bioRxiv preprint
 repository-code: 'https://github.com/heart-gen/rfmix_reader'
 url: 'https://rfmix-reader.readthedocs.io/en/latest/index.html'
 abstract: >-
@@ -37,6 +38,5 @@ keywords:
   - RFMix
   - file parser
 license: GPL-3.0
-commit: 2761c43045572dcdf3f5d24f336fab43d6a7ed5e
-version: v0.1.15
-date-released: '2024-07-02'
+version: 0.8.0
+date-released: '2026-12-14'
