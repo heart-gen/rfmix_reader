@@ -37,9 +37,9 @@ pyarrow = { version = "*", optional = true }
 # Reference preparation
 bio2zarr = { version = "*", optional = true }
 # Docs
-sphinx                    = { version = ">=7,<9", optional = true }
+sphinx                    = { version = ">=8.1,<9", optional = true }
 sphinx-rtd-theme          = { version = "^3", optional = true }
-sphinx-autodoc-typehints  = { version = "^2", optional = true }
+sphinx-autodoc-typehints  = { version = ">=3", optional = true }
 sphinx-copybutton         = { version = "^0.5", optional = true }
 sphinx-argparse           = { version = ">=0.5", optional = true }
 myst-parser               = { version = ">=3", optional = true }
@@ -76,9 +76,9 @@ markers = [
 ]
 
 [tool.poetry.group.docs.dependencies]
-sphinx = ">=7,<9"
+sphinx = ">=8.1,<9"
 sphinx-rtd-theme = "^3"
-sphinx-autodoc-typehints = "^2"
+sphinx-autodoc-typehints = ">=3"
 sphinx-copybutton = "^0.5"
 sphinx-argparse = ">=0.5"
 myst-parser = ">=3"
