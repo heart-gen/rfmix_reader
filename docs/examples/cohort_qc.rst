@@ -56,10 +56,13 @@ One chromosome at a time, so only one chromosome's codes are in memory:
        w = span[:, None, None].astype(float)
        valid = hap >= 0
        called = (w * valid).sum(axis=(0, 2))                     # called bp per donor (both haplotypes)
+       # a switch needs both adjacent rows called: -1 -> k and k -> -1 are missingness, not ancestry
+       both_called = valid[1:] & valid[:-1]
+       switches = ((hap[1:] != hap[:-1]) & both_called).sum(axis=0)   # (S, 2)
        out = {"sample_id": sub.la.samples, "chrom": c,
               "missing_rate": (w * ~valid).sum(axis=(0, 2)) / (2 * span.sum()),
-              "switches_hap1": (hap[1:, :, 0] != hap[:-1, :, 0]).sum(axis=0),
-              "switches_hap2": (hap[1:, :, 1] != hap[:-1, :, 1]).sum(axis=0)}
+              "switches_hap1": switches[:, 0],
+              "switches_hap2": switches[:, 1]}
        for k, a in enumerate(anc):
            out[f"{a}_fraction"] = (w * (hap == k)).sum(axis=(0, 2)) / called
        rows.append(pd.DataFrame(out))
@@ -70,6 +73,11 @@ genome span. ``ds.la.global_ancestry`` holds the caller's own estimate, from
 ``.rfmix.Q`` or ``.global.anc.gz``, which is a useful cross-check. Switch
 counts are per row, so a very large count on one donor usually means noisy
 calls or a sample problem rather than real admixture.
+
+A switch is counted only between two adjacent rows that are both called, so
+missing calls never add switches: the track ``[0, -1, 0]`` has none. A change
+of ancestry across a gap (``[0, -1, 1]``) is not counted either, so read the
+switch counts together with ``missing_rate``.
 
 Are the haplotypes really phased?
 ---------------------------------
