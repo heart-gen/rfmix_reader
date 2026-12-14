@@ -9,8 +9,11 @@ CREATE_REFERENCE_DESCRIPTION = (
 )
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=CREATE_REFERENCE_DESCRIPTION)
+def build_parser() -> argparse.ArgumentParser:
+    """The ``prepare-reference`` argument parser."""
+    parser = argparse.ArgumentParser(
+        prog="prepare-reference", description=CREATE_REFERENCE_DESCRIPTION,
+    )
     parser.add_argument(
         "output_dir",
         type=str,
@@ -55,8 +58,11 @@ def main() -> None:
         "--version", action="version", version=f"%(prog)s {__version__}",
         help="Show the version of the program and exit.",
     )
+    return parser
 
-    args = parser.parse_args()
+
+def main(argv=None) -> None:
+    args = build_parser().parse_args(argv)
     convert_vcfs_to_zarr(
         args.vcf_paths,
         args.output_dir,

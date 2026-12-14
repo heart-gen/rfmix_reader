@@ -15,6 +15,10 @@ per-chromosome Zarr cache.
 - The same Dataset for every format, with position queries, BED intervals,
   Parquet export, interpolation onto a variant grid, and gnomix-style phasing.
 
+**Documentation:** <https://rfmix-reader.readthedocs.io/en/latest/>, with a
+[quickstart](https://rfmix-reader.readthedocs.io/en/latest/quickstart.html), a user
+guide and worked examples.
+
 ## Installation
 
 ```bash
@@ -178,16 +182,23 @@ give a two-column `sample_id<TAB>group` annotation table.
 
 ## Haptools simulations
 
-haptools does **not** write the chromosome length into the `##contig` header,
-but the tabix region pulls need it. Reheader each file with the contig entry
-from the `contigs.txt` haptools produces, for example:
+`open_simu` reads the `POP` field that `haptools simgenotype --pop_field` writes
+(without `--pop_field` there is nothing to parse). haptools does **not** write
+the chromosome length into the `##contig` header, but the reader chunks the
+file by it: a missing length is an error and a wrong one silently truncates the
+data. Copy the length from the reference panel the simulation was drawn from:
 
 ```bash
-CONTIG_LINE=$(grep -w "ID=${CHR}" contigs.txt)
-bcftools view -h "$IN" | sed "s/^##contig=<ID=${CHR}>.*/${CONTIG_LINE}/" > header.${CHR}.tmp
+LEN=$(bcftools view -h ref.chr${CHR}.vcf.gz \
+      | sed -n "s/^##contig=<ID=chr${CHR},length=\([0-9]*\).*/\1/p" | head -n 1)
+bcftools view -h "$IN" \
+    | sed "s/^##contig=<ID=chr${CHR}>$/##contig=<ID=chr${CHR},length=${LEN}>/" > header.${CHR}.tmp
 bcftools reheader -h header.${CHR}.tmp -o "$OUT" "$IN"
 tabix -p vcf "$OUT"
 ```
+
+See the [simulation walkthrough](https://rfmix-reader.readthedocs.io/en/latest/examples/simulation.html)
+in the documentation.
 
 ## Visualization
 

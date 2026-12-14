@@ -18,7 +18,8 @@ def build_variant_grid(ds: xr.Dataset, variants: pd.DataFrame, *, chrom_col: str
                        pos_col: str = "pos", include_source: bool = True) -> pd.DataFrame:
     """
     Merge target ``variants`` with the Dataset's own variants into the
-    ``variant_loci_df`` grid used by :func:`interpolate_array`.
+    ``variant_loci_df`` grid used by
+    :func:`~rfmix_reader.processing.imputation.interpolate_array`.
 
     Returns a frame with ``chrom``, ``pos`` and ``i`` (index into the Dataset,
     NaN where the position is not a source variant), sorted by chromosome

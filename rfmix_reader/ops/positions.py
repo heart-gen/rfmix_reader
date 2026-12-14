@@ -97,7 +97,7 @@ def counts_at(ds: xr.Dataset, chrom: str, positions, *, method: str = "stepwise"
               tolerance: Optional[int] = None) -> np.ndarray:
     """
     ``(len(positions), sample, ancestry)`` int8 diploid counts at ``positions``
-    on ``chrom`` (see :func:`locus_index`); rows without a match are ``-1``.
+    on ``chrom`` (see :func:`~rfmix_reader.ops.positions.locus_index`); rows without a match are ``-1``.
     Only the Zarr chunks that hold the matched variants are read.
     """
     idx = locus_index(ds, chrom, positions, method=method, tolerance=tolerance)

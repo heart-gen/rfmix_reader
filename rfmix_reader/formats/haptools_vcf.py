@@ -203,7 +203,8 @@ def _init_vcf(vcf_file, vcf_threads):
             raise ValueError(
                 f"Contig '{seqname}' of the first record is not declared in the "
                 f"header of {vcf_file}; add '##contig=<ID={seqname},length=...>' "
-                "(see README: reheader before calling read_simu)."
+                "(reheader before calling open_simu; see "
+                "https://rfmix-reader.readthedocs.io/en/latest/guide/formats.html#haptools)."
             )
         seqlen = vcf.seqlens[seqnames.index(seqname)]
     finally:

@@ -32,8 +32,8 @@ def _draw_local_ancestry(
     """
     Create an SVG visualization from a DataFrame of genomic features.
 
-    Parameters:
-    -----------
+    Parameters
+    ----------
         bed_df (pd.DataFrame): DataFrame with required columns:
             ['#chr', 'start', 'stop', 'feature', 'size', 'color', 'chrCopy']
         prefix (str): Output file prefix.
@@ -42,12 +42,12 @@ def _draw_local_ancestry(
         svg_footer (str): SVG footer content.
         verbose (bool, optional): If True, print verbose output. Defaults to True.
 
-    Returns:
-    --------
+    Returns
+    -------
         Writes an SVG file named '{prefix}.svg' with the drawn features.
 
-    Raises:
-    -------
+    Raises
+    ------
         IOError, EOFError: If there is an error opening the output file.
         ValueError: If the input DataFrame is missing required columns.
     """
@@ -144,35 +144,40 @@ def plot_local_ancestry_tagore(
         verbose: bool = True, force: bool = False
 ) -> None:
     """
-    Plots local ancestry information from a BED-like DataFrame.
+    Draw one sample's local ancestry on a whole-genome ideogram.
 
-    Parameters:
-    -----------
-    bed_df : pd.DataFrame
-        DataFrame containing BED-like data (e.g., chrom, start, end, sample data).
+    Writes ``<prefix>.svg`` and converts it to ``<prefix>.<oformat>``.
+    Every chromosome of the build is drawn; only those present in
+    ``bed_df`` are painted.
+
+    Parameters
+    ----------
+    bed_df : pandas.DataFrame
+        TAGORE-annotated BED for one sample, as returned by
+        ``ds.la.to_tagore(sample)``.
     prefix : str
         Output file name prefix (without extension).
     build : str
-        Genome build ('hg37' or 'hg38').
+        Genome build, ``'hg37'`` or ``'hg38'``.
     oformat : str
-        Output image format ('png' or 'pdf'). Defaults to 'png' if unsupported.
+        Output image format, ``'png'`` or ``'pdf'`` (``'png'`` if unsupported).
     verbose : bool, optional
-        If True, print progress messages. Defaults to True.
+        Log progress messages (default: ``True``).
     force : bool, optional
-        If True, overwrite existing output files. Defaults to False.
+        Redraw an existing ``<prefix>.svg``.  By default an existing SVG is
+        kept as is (not redrawn) and only converted (default: ``False``).
 
-    Returns:
-    --------
-        Draw the local ancestry as SVG and converts to a PNG or PDF.
-
-    Raises:
+    Returns
     -------
+    None
+
+    Raises
+    ------
     ValueError
         If the build is not 'hg37' or 'hg38'.
-    FileExistsError
-        If the output SVG file already exists and force is False.
-    CalledProcessError
-        If the SVG conversion fails.
+    RuntimeError
+        If the embedded SVG template cannot be loaded or the SVG conversion
+        fails.
     """
     if build not in ["hg37", "hg38"]:
         raise ValueError(f"\033[91mBuild must be 'hg37' or 'hg38', got '{build}'\033[0m")

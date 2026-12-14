@@ -8,8 +8,9 @@ MERGE_DESCRIPTION = (
 )
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=MERGE_DESCRIPTION)
+def build_parser() -> argparse.ArgumentParser:
+    """The ``merge-phased-zarrs`` argument parser."""
+    parser = argparse.ArgumentParser(prog="merge-phased-zarrs", description=MERGE_DESCRIPTION)
     parser.add_argument(
         "output_path",
         type=str,
@@ -35,8 +36,11 @@ def main() -> None:
         version=f"%(prog)s {__version__}",
         help="Show the version of the program and exit.",
     )
+    return parser
 
-    args = parser.parse_args()
+
+def main(argv=None) -> None:
+    args = build_parser().parse_args(argv)
     merge_phased_zarrs(args.chrom_zarr_paths, args.output_path, sort=args.sort)
 
 

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import pathlib, sys
-from datetime import datetime
+from datetime import datetime, timezone
 
 # -------------------------------------------------------------------------
 # Paths
@@ -54,7 +54,7 @@ def _read_version() -> str:
 release = _read_version()
 version = release
 
-current_year = datetime.utcnow().year
+current_year = datetime.now(timezone.utc).year
 copyright = f"{current_year}, {author}"
 
 
@@ -63,7 +63,6 @@ copyright = f"{current_year}, {author}"
 # -------------------------------------------------------------------------
 extensions = [
     "sphinx.ext.autodoc",
-    "sphinx.ext.autosectionlabel",
     "sphinx.ext.autosummary",
     "sphinx.ext.doctest",
     "sphinx.ext.duration",
@@ -71,10 +70,18 @@ extensions = [
     "sphinx.ext.viewcode",
     "sphinx.ext.napoleon",
     "sphinx_autodoc_typehints",
+    "sphinx_copybutton",
+    "sphinxarg.ext",
+    "myst_parser",
 ]
 
-# RST only
-source_suffix = [".rst"]
+# Pages are reStructuredText; Markdown (MyST) is used only to include the
+# repository's MIGRATION.md and CHANGELOG.md from their single source.
+source_suffix = {".rst": "restructuredtext"}
+myst_heading_anchors = 3
+# The included Markdown files sit under an RST page title, so their first
+# heading is H2 by design.
+suppress_warnings = ["myst.header"]
 root_doc = "index"  # Sphinx 8+ update
 
 templates_path = ["_templates"]
@@ -83,7 +90,7 @@ exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 
 # Autosummary / Autodoc
 autosummary_generate = True
-autosectionlabel_prefix_document = True
+autosummary_ignore_module_all = False  # module pages list what __all__ exports
 autodoc_default_options = {
     "members": True,
     "undoc-members": False,
@@ -95,6 +102,10 @@ python_use_unqualified_type_names = True
 napoleon_numpy_docstring = True
 napoleon_google_docstring = True
 napoleon_attr_annotations = True
+
+# Copy buttons skip prompts and output lines
+copybutton_prompt_text = r">>> |\.\.\. |\$ "
+copybutton_prompt_is_regexp = True
 
 # Mock heavy deps during autodoc import
 # Only optional extras are mocked; the core (numpy, pandas, dask, xarray,
@@ -112,12 +123,13 @@ intersphinx_mapping = {
     "dask": ("https://docs.dask.org/en/latest/", None),
     "xarray": ("https://docs.xarray.dev/en/stable/", None),
     "zarr": ("https://zarr.readthedocs.io/en/stable/", None),
+    "matplotlib": ("https://matplotlib.org/stable/", None),
 }
 
 # HTML
 html_theme = "sphinx_rtd_theme"
 html_title = f"{project} {release}"
-html_sidebars = {"**": ["relations.html", "searchbox.html"]}
+html_theme_options = {"navigation_depth": 3, "collapse_navigation": False}
 htmlhelp_basename = "rfmix-readerdoc"
 
 # Ensure _static exists
@@ -147,7 +159,11 @@ nitpick_ignore_regex = [
     ("py:class", r"xarray\.(Dataset|DataArray)"),
     ("py:class", r"dask\..*"),
     ("py:class", r"zarr\..*"),
+    ("py:class", r"(xr|pd|np)\..*"),
+    ("py:class", r"pyarrow\..*"),
+    # Informal numpydoc type words and literal sets such as {"msp", "fb"}
     ("py:class", r"(optional|default .*|L|S|A|array-like|array_like|int8|str or Path)"),
-    ("py:(mod|func|class|data)", r"(core|ops|processing|formats)\..*"),
-    ("py:class", r"rfmix_reader\.formats\.base\.(Header|Chunk)"),
+    ("py:class", r"(path|Path|sequence|iterable|array|start|end|shape|\.\.|DataFrame|Dataset)"),
+    ("py:class", r'.*".*'),
+    ("py:class", r"None\}"),
 ]

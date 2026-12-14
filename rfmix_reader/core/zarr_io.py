@@ -3,7 +3,7 @@ Streaming writer / lazy opener for the per-chromosome Zarr cache.
 
 A store is written once by :func:`write_store` from a parser's chunk stream
 (constant memory: one chunk in flight) and reopened lazily with
-:func:`open_store` as an :class:`xarray.Dataset` following :mod:`core.schema`.
+:func:`open_store` as an :class:`xarray.Dataset` following :mod:`rfmix_reader.core.schema`.
 """
 from __future__ import annotations
 
@@ -43,9 +43,9 @@ def write_store(
 
     Parameters
     ----------
-    header : Header
+    header : rfmix_reader.formats.base.Header
         Parser header (samples, ancestries, optional global ancestry).
-    chunks : iterable of Chunk
+    chunks : iterable of rfmix_reader.formats.base.Chunk
         Variant blocks in genomic order.
     path : str or Path
         Destination store (a directory).  Removed first when ``overwrite``.

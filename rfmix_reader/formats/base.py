@@ -1,5 +1,5 @@
 """
-Common parser interface.  Every module in :mod:`rfmix_reader.formats` exposes
+Common parser interface.  Every parser module in ``rfmix_reader.formats`` exposes
 
 * ``FORMAT``            – short name (``"msp"``, ``"fb"``, ``"flare"``, ``"haptools"``)
 * ``discover(path, chrom=None)`` – list of per-chromosome file maps
@@ -60,7 +60,8 @@ class Chunk:
 def codes_from_pairs(hap0, hap1, n_anc: int) -> np.ndarray:
     """
     Stack two haplotype code arrays ``(..., )`` into ``(..., 2)`` int8 codes,
-    mapping anything outside ``0..n_anc-1`` to :data:`MISSING`.
+    mapping anything outside ``0..n_anc-1`` to
+    :data:`~rfmix_reader.core.codes.MISSING`.
     """
     h0 = np.asarray(hap0).astype(np.int64, copy=False)
     h1 = np.asarray(hap1).astype(np.int64, copy=False)

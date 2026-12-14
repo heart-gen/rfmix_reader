@@ -363,13 +363,14 @@ def get_pops(g_anc: pd.DataFrame):
 
     Parameters
     ----------
-    g_anc (pd.DataFrame): A DataFrame containing RFMix Q-matrix data.
-        Expected to have 'sample_id' and 'chrom' columns, along with
-        population columns.
+    g_anc : pandas.DataFrame
+        RFMix Q-matrix data with ``sample_id`` and ``chrom`` columns, along
+        with population columns.
 
     Returns
     -------
-    np.ndarray: An array of population names extracted from the column names.
+    numpy.ndarray
+        Population names taken from the column names.
 
     Example
     -------
@@ -394,12 +395,13 @@ def get_sample_names(g_anc: pd.DataFrame):
 
     Parameters
     ----------
-    g_anc (pd.DataFrame): A DataFrame containing RFMix Q-matrix data.
-        Expected to have a 'sample_id' column.
+    g_anc : pandas.DataFrame
+        RFMix Q-matrix data with a ``sample_id`` column.
 
     Returns
     -------
-    pa.Array: A PyArrow array containing unique sample IDs.
+    pyarrow.Array
+        The unique sample IDs.
 
     Example
     -------
