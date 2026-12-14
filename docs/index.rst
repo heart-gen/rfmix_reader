@@ -1,45 +1,97 @@
-.. rfmix-reader documentation master file, created by
-   sphinx-quickstart on Sun Jun  2 10:18:34 2024.
-   You can adapt this file completely to your liking, but it should at least
-   contain the root `toctree` directive.
+rfmix-reader
+============
 
-Welcome to rfmix-reader's documentation!
-========================================
+``rfmix-reader`` reads local-ancestry output (**RFMix** ``.msp.tsv`` and
+``.fb.tsv``, **FLARE** ``.anc.vcf.gz`` and **haptools** simulations) into one
+lazily evaluated :class:`xarray.Dataset`. The Dataset is backed by a
+per-chromosome Zarr cache, so the source is parsed once in a single streaming
+pass and every later session reopens it in seconds.
 
-`rfmix-reader` gives fast, memory-light access to local-ancestry output —
-RFMix (``.msp.tsv``, ``.fb.tsv``), FLARE and haptools simulations — as one
-lazily-evaluated :class:`xarray.Dataset` backed by a per-chromosome Zarr cache:
-one streaming pass over the source, then instant reopen, with position
-queries, BED intervals, Parquet export, interpolation and gnomix-style
-phasing on the same object.
+.. code-block:: python
+
+   from rfmix_reader import open_rfmix, open_local_ancestry
+
+   ds = open_rfmix("rfmix_out/", cache_dir="la_cache/")   # parse once
+   ds = open_local_ancestry("la_cache/")                  # every later session
+
+   ds.la.counts            # (variant, sample, ancestry) int8, lazy
+   ds.la.global_ancestry   # sample_id, <ancestries>, chrom
+   ds.la.counts_at("chr21", [15_000_000, 30_000_000])
+
+What it gives you:
+
+- **One schema for every caller.** Haplotype ancestry codes are stored as
+  ``int8`` (two bytes per sample and locus), posteriors are kept on request,
+  and ancestries stay in the tool's own order.
+- **Constant-memory parsing.** One pass over the text or VCF, one chunk in
+  flight, written straight to Zarr.
+- **Operations on the same object.** Position and interval queries, BED and
+  TAGORE intervals, Parquet export, interpolation onto a variant grid,
+  gnomix-style phase correction, and input bundles for LoGicAl
+  ancestry-specific allele frequencies.
 
 .. toctree::
    :maxdepth: 2
-   :caption: Table of Contents
+   :caption: Getting started
 
    install
-   usage
+   quickstart
+
+.. toctree::
+   :maxdepth: 2
+   :caption: User guide
+
+   guide/formats
+   guide/dataset
+   guide/queries
+   guide/export
+   guide/phasing
+   guide/logical
+   guide/visualization
+   guide/performance
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Worked examples
+
+   examples/allele_ancestry
+   examples/gene_window
+   examples/cohort_qc
+   examples/simulation
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Reference
+
+   cli
    api
+   migration
+   changelog
 
-********
 Citation
-********
+--------
 
-If using, please cite the following pre-print:
+If you use rfmix-reader, please cite:
 
 Kynon JM Benjamin. "RFMix-reader: Accelerated reading and processing for
 local ancestry studies." *bioRxiv*. 2024.
 DOI: `10.1101/2024.07.13.603370 <https://www.biorxiv.org/content/10.1101/2024.07.13.603370v2>`_
 
-*****************
-Comments and bugs
-*****************
+The software itself is archived on Zenodo:
+`10.5281/zenodo.12629787 <https://zenodo.org/doi/10.5281/zenodo.12629787>`_.
 
-You can get the source code and open issues `on Github.`_
+Source, issues and contributions
+--------------------------------
 
-.. _on Github.: https://github.com/heart-gen/rfmix_reader
+Source code and the issue tracker are `on GitHub
+<https://github.com/heart-gen/rfmix_reader>`_.
 
-Indices and tables
-==================
+This work was supported by the National Institutes of Health, National
+Institute on Minority Health and Health Disparities (NIMHD)
+K99MD016964 / R00MD016964.
+
+Indices
+-------
+
 * :ref:`genindex`
 * :ref:`search`
