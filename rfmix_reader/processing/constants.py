@@ -129,6 +129,8 @@ class ChromosomeSizes:
         return list(self._all_sizes.keys())
 
 
-# Instantiate the coordinate data object
+#: Ideogram coordinates per chromosome, ``{chrom: {"cx", "cy", "ht", "width"}}``, used
+#: by :func:`~rfmix_reader.viz.tagore.plot_local_ancestry_tagore`.
 COORDINATES = ChromosomeCoordinates().coordinates
+#: Chromosome lengths per genome build (``CHROM_SIZES.get_sizes("hg38")``).
 CHROM_SIZES = ChromosomeSizes()

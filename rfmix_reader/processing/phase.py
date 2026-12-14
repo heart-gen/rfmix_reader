@@ -82,7 +82,7 @@ class PhasingConfig:
         flip).
     posterior_margin : float, default 0.2
         gnomix method only.  A window whose mean orientation score (see
-        :func:`gnomix_switch_mask`) has magnitude below this value is treated
+        :func:`~rfmix_reader.processing.phase.gnomix_switch_mask`) has magnitude below this value is treated
         as uninformative and inherits the state of the previous window.
         Scores range from -2 (clearly swapped) to +2 (clearly in phase).
     verbose : bool, default False
@@ -548,7 +548,7 @@ def build_reference_haplotypes_from_zarr(
         Path to a ``*.zarr`` store for the chromosome or a directory containing
         per-chromosome Zarr stores.
     annot_path : str
-        Path to sample annotation file (see :func:`_load_sample_annotations`).
+        Path to sample annotation file (two columns, ``sample_id`` and ``group``).
     chrom : str
         Chromosome name to extract (e.g., "1", "chr1").
     positions : array_like of int, shape (L,)
@@ -893,7 +893,8 @@ def gnomix_switch_mask(hap, posterior=None, *, config: Optional[PhasingConfig] =
     """
     Lazy ``(L, S)`` boolean mask of loci whose haplotypes must be exchanged,
     computed per sample from ``(L, S, 2)`` codes and optional ``(L, S, 2, A)``
-    posteriors with :func:`gnomix_switch_mask_sample`.
+    posteriors with
+    :func:`~rfmix_reader.processing.phase.gnomix_switch_mask_sample`.
     """
     import dask.array as da
 
@@ -1034,7 +1035,7 @@ def phase_dataset(
     if len(chroms) != 1:
         raise ValueError(
             f"phase_dataset expects a single chromosome; got {chroms}. "
-            "Use ds.la.sel_region(chrom) first."
+            "Use ds.la.sel_chrom(chrom) first."
         )
     config = config or PhasingConfig()
     hap = ds[S.HAPLOTYPE_ANCESTRY].data
@@ -1107,7 +1108,7 @@ def phase_rfmix_chromosome_to_zarr(
     source
         ``"fb"`` (default) or ``"msp"``.
     cache_dir
-        Optional cache for the unphased Dataset (see :func:`open_rfmix`).
+        Optional cache for the unphased Dataset (see :func:`~rfmix_reader.open_rfmix`).
     binary_dir, generate_binary
         Ignored; kept for backwards compatibility with the ``.bin`` workflow.
     """

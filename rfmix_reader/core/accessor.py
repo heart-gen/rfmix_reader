@@ -27,7 +27,7 @@ def _counts_block(codes: np.ndarray, n_anc: int) -> np.ndarray:
 
 @xr.register_dataset_accessor("la")
 class LocalAncestryAccessor:
-    """Convenience views over a local-ancestry Dataset (see :mod:`core.schema`)."""
+    """Convenience views over a local-ancestry Dataset (see :mod:`rfmix_reader.core.schema`)."""
 
     def __init__(self, ds: xr.Dataset):
         self._ds = ds
@@ -57,22 +57,30 @@ class LocalAncestryAccessor:
     # ------------------------------------------------------------------ meta
     @property
     def samples(self) -> List[str]:
+        """Sample IDs in Dataset order."""
         return [str(s) for s in self._ds[S.SAMPLE_ID].values]
 
     @property
     def ancestries(self) -> List[str]:
+        """
+        Ancestry labels in the tool's own order; the haplotype code ``k``
+        means ``ancestries[k]``.
+        """
         return [str(a) for a in self._ds[S.ANCESTRY].values]
 
     @property
     def chromosomes(self) -> List[str]:
+        """Chromosome labels in the order they appear along ``variant``."""
         return list(dict.fromkeys(str(c) for c in self._ds[S.CHROMOSOME].values))
 
     @property
     def n_variants(self) -> int:
+        """Length of the ``variant`` dimension."""
         return int(self._ds.sizes[S.VARIANT])
 
     @property
     def n_samples(self) -> int:
+        """Length of the ``sample`` dimension."""
         return int(self._ds.sizes[S.SAMPLE])
 
     # ------------------------------------------------------------------ data
@@ -117,8 +125,14 @@ class LocalAncestryAccessor:
     @property
     def global_ancestry(self) -> Optional[pd.DataFrame]:
         """
-        Global ancestry as a long DataFrame: ``sample_id``, one column per
-        ancestry (tool order) and ``chrom``; one block of rows per contig.
+        Global ancestry as a long DataFrame (``None`` only for a Dataset
+        built without a ``global_ancestry`` variable).
+
+        Columns are ``sample_id``, one column per ancestry (tool order) and
+        ``chrom``, with one block of rows per contig.  The values come from
+        the caller's global-ancestry file (``.rfmix.Q``, ``.global.anc.gz``)
+        when there is one, and otherwise from the fraction of called
+        haplotype rows per ancestry.
         """
         if S.GLOBAL_ANCESTRY not in self._ds:
             return None
@@ -161,39 +175,39 @@ class LocalAncestryAccessor:
 
     def locus_index(self, chrom: str, positions, *, method: str = "stepwise",
                     tolerance: Optional[int] = None) -> np.ndarray:
-        """Variant index covering each position (see :func:`ops.positions.locus_index`)."""
+        """Variant index covering each position (see :func:`~rfmix_reader.ops.positions.locus_index`)."""
         from ..ops.positions import locus_index
 
         return locus_index(self._ds, chrom, positions, method=method, tolerance=tolerance)
 
     def counts_at(self, chrom: str, positions, *, method: str = "stepwise",
                   tolerance: Optional[int] = None) -> np.ndarray:
-        """``(n, sample, ancestry)`` int8 counts at positions (see :func:`ops.positions.counts_at`)."""
+        """``(n, sample, ancestry)`` int8 counts at positions (see :func:`~rfmix_reader.ops.positions.counts_at`)."""
         from ..ops.positions import counts_at
 
         return counts_at(self._ds, chrom, positions, method=method, tolerance=tolerance)
 
     # ------------------------------------------------------------ operations
     def to_bed(self, sample, *, min_segment: int = 1) -> pd.DataFrame:
-        """Constant-ancestry intervals for one sample (see :func:`ops.bed.to_bed`)."""
+        """Constant-ancestry intervals for one sample (see :func:`~rfmix_reader.ops.bed.to_bed`)."""
         from ..ops.bed import to_bed
 
         return to_bed(self._ds, sample, min_segment=min_segment)
 
     def to_tagore(self, sample, *, palette: str = "tab10", min_segment: int = 1) -> pd.DataFrame:
-        """TAGORE-annotated BED for one sample (see :func:`ops.tagore.to_tagore`)."""
+        """TAGORE-annotated BED for one sample (see :func:`~rfmix_reader.ops.tagore.to_tagore`)."""
         from ..ops.tagore import to_tagore
 
         return to_tagore(self._ds, sample, palette=palette, min_segment=min_segment)
 
     def at_positions(self, loci: pd.DataFrame, **kwargs) -> pd.DataFrame:
-        """Ancestry at listed positions (see :func:`ops.positions.at_positions`)."""
+        """Ancestry at listed positions (see :func:`~rfmix_reader.ops.positions.at_positions`)."""
         from ..ops.positions import at_positions
 
         return at_positions(self._ds, loci, **kwargs)
 
     def to_parquet(self, outdir, **kwargs):
-        """Stream counts to Parquet per chromosome (see :func:`ops.parquet.to_parquet`)."""
+        """Stream counts to Parquet per chromosome (see :func:`~rfmix_reader.ops.parquet.to_parquet`)."""
         from ..ops.parquet import to_parquet
 
         return to_parquet(self._ds, outdir, **kwargs)
@@ -201,14 +215,14 @@ class LocalAncestryAccessor:
     def to_logical(self, vcf_path, outdir, **kwargs):
         """
         Write a LoGicAl input bundle for one chromosome from this Dataset and
-        the phased VCF it was inferred from (see :func:`ops.logical.to_logical`).
+        the phased VCF it was inferred from (see :func:`~rfmix_reader.ops.logical.to_logical`).
         """
         from ..ops.logical import to_logical
 
         return to_logical(self._ds, vcf_path, outdir, **kwargs)
 
     def interpolate(self, variants: pd.DataFrame, zarr_outdir, **kwargs) -> xr.DataArray:
-        """Interpolate onto a variant grid (see :func:`ops.interpolate.interpolate`)."""
+        """Interpolate onto a variant grid (see :func:`~rfmix_reader.ops.interpolate.interpolate`)."""
         from ..ops.interpolate import interpolate
 
         return interpolate(self._ds, variants, zarr_outdir, **kwargs)
@@ -216,7 +230,7 @@ class LocalAncestryAccessor:
     def phase(self, ref_zarr_root: Optional[str] = None, sample_annot_path: Optional[str] = None,
               **kwargs) -> xr.Dataset:
         """
-        Phase-correct haplotype codes (see :func:`processing.phase.phase_dataset`).
+        Phase-correct haplotype codes (see :func:`~rfmix_reader.processing.phase.phase_dataset`).
 
         The default ``method="gnomix"`` needs no reference panel; it uses
         ``ds.la.posterior`` when present.

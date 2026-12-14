@@ -103,7 +103,7 @@ def pl_to_gl4(pl: np.ndarray) -> np.ndarray:
 def gl_to_gl4(gl: np.ndarray) -> np.ndarray:
     """
     ``(S, 3)`` log10 genotype likelihoods (``GL``) -> ``(S, 4)`` float32 linear
-    likelihoods in LoGicAl's phased-pair order (see :func:`pl_to_gl4`).
+    likelihoods in LoGicAl's phased-pair order (see :func:`~rfmix_reader.io.genotypes.pl_to_gl4`).
     Non-finite rows are missing (NaN).
     """
     g = np.asarray(gl, dtype=np.float64)
@@ -172,7 +172,7 @@ def iter_genotype_blocks(
     snps_only: bool = False, gl_field: Optional[str] = "auto",
 ) -> Iterator[GenotypeBlock]:
     """
-    Stream biallelic records of a VCF/BCF as :class:`GenotypeBlock` objects.
+    Stream biallelic records of a VCF/BCF as :class:`~rfmix_reader.io.genotypes.GenotypeBlock` objects.
 
     Parameters
     ----------
@@ -183,7 +183,7 @@ def iter_genotype_blocks(
         Keep records of this chromosome only (``chr21`` and ``21`` both match).
     samples : sequence of str, optional
         Restrict to these samples.  cyvcf2 returns them in **file order**,
-        which :attr:`GenotypeBlock.samples` reports.
+        which :attr:`~rfmix_reader.io.genotypes.GenotypeBlock.samples` reports.
     region : (start, end), optional
         1-based inclusive position range on ``chrom``.
     block_size : int
@@ -198,7 +198,7 @@ def iter_genotype_blocks(
     ------
     GenotypeBlock
         Multi-allelic records, records without an ALT allele and (with
-        ``snps_only``) non-SNPs are listed in :attr:`GenotypeBlock.skipped`
+        ``snps_only``) non-SNPs are listed in :attr:`~rfmix_reader.io.genotypes.GenotypeBlock.skipped`
         with a reason (``multiallelic``, ``no_alt``, ``non_snp``).
     """
     from cyvcf2 import VCF

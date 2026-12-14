@@ -321,10 +321,9 @@ def interpolate_array(
     Parameters
     ----------
     variant_loci_df : pandas.DataFrame
-        DataFrame defining the variant grid and missing loci.
-        Must be sorted by genomic coordinate; should contain at least:
-           - 'chrom' (optional but nice for debugging)
-           - 'pos'   (used when `use_bp_positions=True`)
+        DataFrame defining the variant grid and missing loci, sorted by
+        genomic coordinate.  It should contain ``pos`` (used when
+        ``use_bp_positions=True``) and may contain ``chrom``.
     admix : dask.array.Array
         Local ancestry array with shape (loci, samples, ancestries).
     zarr_outdir : str

@@ -1,1 +1,1 @@
-"""Command-line entry points (see ``rfmix-reader``, ``create-binaries``, ``prepare-reference``, ``merge-phased-zarrs``)."""
+"""Command-line entry points: ``rfmix-reader``, ``prepare-reference`` and ``merge-phased-zarrs``."""

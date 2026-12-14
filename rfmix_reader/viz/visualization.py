@@ -20,31 +20,31 @@ def plot_global_ancestry(
     r"""
     Plot global ancestry proportions across all individuals.
 
-    Parameters:
-    -----------
+    One stacked bar per individual, from the per-chromosome rows of
+    ``g_anc`` averaged per ``sample_id``.
+
+    Parameters
+    ----------
     g_anc : DataFrame
-
+        Long global-ancestry table as returned by ``ds.la.global_ancestry``:
+        ``sample_id``, one column per ancestry, ``chrom``.
     title : str, optional
-        Plot title (default: "Global Ancestry Proportions")
-
-    palette : Union[str, List[str]], optional
-        Colormap name (matplotlib colormap) or list of color codes (default: 'tab10')
-
-    figsize : Tuple[int, int], optional
-        Figure dimensions in inches (width, height) (default: (16, 6))
-
-    save_path : Optional[str], optional
-        Base filename for saving plots (without extension). If None, shows interactive plot.
-        (default: "global_ancestry")
-
+        Plot title (default: "Global Ancestry Proportions").
+    palette : str or list of str, optional
+        Matplotlib colormap name or a list of colours (default: ``'tab10'``).
+    figsize : tuple of int, optional
+        Figure size in inches, ``(width, height)`` (default: ``(16, 6)``).
+    save_path : str or None, optional
+        Base filename without extension; with the default formats
+        ``<save_path>.png`` and ``<save_path>.pdf`` are written.  ``None``
+        shows the plot interactively instead (default: ``"global_ancestry"``).
     show_labels : bool, optional
-        Display individual IDs on x-axis (default: False)
-
-    sort_by : Optional[str], optional
-        Ancestry column name to sort individuals by (default: None)
-
+        Show individual IDs on the x-axis (default: ``False``).
+    sort_by : str, optional
+        Ancestry column to sort individuals by (default: no sorting).
     \*\*kwargs : dict
-        Additional arguments passed to save_multi_format()
+        Passed to :func:`save_multi_format` and from there to
+        :func:`matplotlib.pyplot.savefig` (``dpi``, ``bbox_inches``, ...).
 
     Examples
     --------
@@ -123,22 +123,22 @@ def plot_ancestry_by_chromosome(
     r"""
     Plot chromosome-wise ancestry distribution using boxplots.
 
-    Parameters:
-    -----------
+    One box per chromosome and ancestry, over individuals.
+
+    Parameters
+    ----------
     g_anc : DataFrame
-
-    figsize : Tuple[int, int], optional
-        Figure dimensions in inches (width, height) (default: (14, 6))
-
+        Long global-ancestry table as returned by ``ds.la.global_ancestry``.
+    figsize : tuple of int, optional
+        Figure size in inches, ``(width, height)`` (default: ``(14, 6)``).
     palette : str, optional
-        Seaborn color palette name (default: 'Set1')
-
-    save_path : Optional[str], optional
-        Base filename for saving plots (without extension). If None, shows
-        interactive plot. (default: "chromosome_summary")
-
+        Seaborn palette name (default: ``'Set1'``).
+    save_path : str or None, optional
+        Base filename without extension; ``None`` shows the plot
+        interactively instead (default: ``"chromosome_summary"``).
     \*\*kwargs : dict
-        Additional arguments passed to save_multi_format()
+        Passed to :func:`save_multi_format` and from there to
+        :func:`matplotlib.pyplot.savefig`.
 
     Examples
     --------
@@ -168,16 +168,14 @@ def save_multi_format(filename: str, formats: Tuple[str, ...] = ('png', 'pdf'),
     r"""
     Save current figure to multiple file formats.
 
-    Parameters:
-    -----------
+    Parameters
+    ----------
     filename : str
-        Base filename without extension
-
-    formats : Tuple[str, ...], optional
-        File extensions to save (default: ('png', 'pdf'))
-
+        Base filename without extension.
+    formats : tuple of str, optional
+        File extensions to write (default: ``('png', 'pdf')``).
     \*\*kwargs : dict
-        Additional arguments passed to plt.savefig()
+        Passed to :func:`matplotlib.pyplot.savefig`.
     """
     for fmt in formats:
         plt.savefig(f"{filename}.{fmt}", format=fmt, **kwargs)
@@ -187,12 +185,12 @@ def _get_global_ancestry(g_anc: DataFrame) -> DataFrame:
     """
     Process raw ancestry data into global proportions.
 
-    Parameters:
-    -----------
+    Parameters
+    ----------
     g_anc : DataFrame
 
-    Returns:
-    --------
+    Returns
+    -------
     DataFrame
         Processed data with individuals as rows and ancestry proportions as columns
     """
@@ -209,8 +207,8 @@ def _annotate_tagore(df: DataFrame, sample_cols: List[str], pops: List[str],
     'feature', 'size', 'color', and 'chrCopy', and renames some columns for
     compatibility with visualization tools.
 
-    Parameters:
-    -----------
+    Parameters
+    ----------
     df : DataFrame
         The input DataFrame to be annotated.
     sample_cols : List(str)
@@ -220,8 +218,8 @@ def _annotate_tagore(df: DataFrame, sample_cols: List[str], pops: List[str],
     palette : str, optional
         Colormap name (matplotlib colormap) Default: 'tab10'.
 
-    Returns:
-    --------
+    Returns
+    -------
     DataFrame: The annotated DataFrame with additional columns.
     """
     # Define a color dictionary to map sample values to palette
@@ -259,16 +257,16 @@ def _expand_dataframe(df: DataFrame, sample_cols: List[str],
     The resulting dataframe is then sorted by 'chromosome', 'start', and the
     sample name column.
 
-    Parameters:
-    -----------
+    Parameters
+    ----------
         df (DataFrame): The input dataframe to be expanded.
         sample_cols (list of str): Columns ``<sample>_<pop>`` to expand.
         pops (list of str, optional): Population labels; used to split the
             ancestry label off the column name.  When omitted, the text after
             the last underscore is used.
 
-    Returns:
-    --------
+    Returns
+    -------
         DataFrame: The expanded and sorted dataframe.
     """
     # Convert to long format
