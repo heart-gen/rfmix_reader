@@ -56,22 +56,21 @@ def _build_in_memory(fmt: str, filemap: Dict[str, str], header: Header,
         raise ValueError(f"No variants found in {primary_file(fmt, filemap)}.")
 
     hap = np.concatenate(codes, axis=0)
+    chroms, positions, ends = (np.concatenate(chroms), np.concatenate(positions),
+                               np.concatenate(ends))
     global_anc = header.global_ancestry
     if global_anc is None:
-        from ..formats.global_ancestry import fractions_from_counts
+        from ..formats.global_ancestry import GlobalAncestryAccumulator
 
-        valid = hap >= 0
-        counts = np.stack(
-            [((hap == a) & valid).sum(axis=(0, 2)) for a in range(header.n_ancestries)],
-            axis=1,
-        )
-        global_anc = fractions_from_counts(counts)
+        derived = GlobalAncestryAccumulator(header.n_samples, header.n_ancestries)
+        derived.add(chroms, positions, ends, hap)
+        global_anc = derived.fractions()
 
     return S.build_dataset(
-        np.concatenate(chroms), np.concatenate(positions), np.concatenate(ends), hap,
+        chroms, positions, ends, hap,
         header.samples, header.ancestries,
         posterior=np.concatenate(posts, axis=0) if posts else None,
-        global_ancestry=global_anc, contig=[header.chrom or str(chroms[0][0])],
+        global_ancestry=global_anc, contig=[header.chrom or str(chroms[0])],
         source_format=fmt, source_files=header.source_files, chunk_rows=chunk_rows,
     )
 

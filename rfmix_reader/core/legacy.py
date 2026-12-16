@@ -79,13 +79,14 @@ def from_legacy(
         source_format=source_format, chunk_rows=chunk_rows,
     )
     if ga is None:
-        # derive global ancestry from the counts (fraction of valid haplotypes)
-        from ..formats.global_ancestry import fractions_from_counts
+        # derive global ancestry from the calls, weighted by the base pairs each
+        # locus stands for (legacy loci are points: no segment ends)
+        from ..formats.global_ancestry import GlobalAncestryAccumulator
 
-        c = np.asarray(admix)
-        valid = c >= 0
-        totals = np.where(valid, c, 0).sum(axis=0)
-        ga_arr = fractions_from_counts(totals)
+        derived = GlobalAncestryAccumulator(n_samples, n_anc)
+        pos = ds[S.VARIANT_POSITION].values
+        derived.add(ds[S.CHROMOSOME].values, pos, pos, ds[S.HAPLOTYPE_ANCESTRY].values)
+        ga_arr = derived.fractions()
         ds = ds.assign({S.GLOBAL_ANCESTRY: ((S.CONTIG, S.SAMPLE, S.ANCESTRY),
                                             np.stack([ga_arr] * ds.sizes[S.CONTIG]))})
     return ds

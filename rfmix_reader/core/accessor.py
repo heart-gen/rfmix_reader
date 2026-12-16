@@ -131,8 +131,9 @@ class LocalAncestryAccessor:
         Columns are ``sample_id``, one column per ancestry (tool order) and
         ``chrom``, with one block of rows per contig.  The values come from
         the caller's global-ancestry file (``.rfmix.Q``, ``.global.anc.gz``)
-        when there is one, and otherwise from the fraction of called
-        haplotype rows per ancestry.
+        when there is one, and otherwise from the called haplotypes, each
+        weighted by the base pairs its row stands for (see
+        :func:`~rfmix_reader.formats.global_ancestry.row_weights`).
         """
         if S.GLOBAL_ANCESTRY not in self._ds:
             return None

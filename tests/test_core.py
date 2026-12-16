@@ -197,11 +197,16 @@ def test_write_store_round_trip(tmp_path):
     assert ds.la.samples == ["S1", "S2"] and ds.la.ancestries == ["EUR", "AFR"]
     assert ds.attrs["source_format"] == "test" and ds.attrs["n_variants"] == 5
     assert ds.la.posterior is None
-    # global ancestry computed from the codes: S1 has 7 EUR / 3 AFR haplotypes
+    # global ancestry computed from the codes, weighted by base pairs: each row covers
+    # its own 51 bp plus half of the 49 bp gap on each side -> 75.5, 100, 100, 100, 75.5
+    # (the gap between the two chunks is split like the others)
     g = ds.la.global_ancestry
-    np.testing.assert_allclose(g.loc[0, ["EUR", "AFR"]].to_numpy(dtype=float), [0.7, 0.3], atol=1e-6)
-    # S2: valid haps EUR=4? codes -> [1,1],[1,0],[-1,0],[0,0],[1,1] -> EUR 4, AFR 5
-    np.testing.assert_allclose(g.loc[1, ["EUR", "AFR"]].to_numpy(dtype=float), [4 / 9, 5 / 9], atol=1e-6)
+    # S1: EUR haplotypes per row 2, 1, 1, 1, 2 -> EUR 602 of 902 bp
+    np.testing.assert_allclose(g.loc[0, ["EUR", "AFR"]].to_numpy(dtype=float),
+                               [602 / 902, 300 / 902], atol=1e-6)
+    # S2: [1,1],[1,0],[-1,0],[0,0],[1,1] -> EUR 400, AFR 402 of 802 called bp
+    np.testing.assert_allclose(g.loc[1, ["EUR", "AFR"]].to_numpy(dtype=float),
+                               [400 / 802, 402 / 802], atol=1e-6)
 
 
 def test_write_store_with_posterior_and_overwrite(tmp_path):

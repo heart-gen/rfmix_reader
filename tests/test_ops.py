@@ -40,6 +40,15 @@ def test_from_legacy_without_g_anc():
     np.testing.assert_allclose(ds.la.global_ancestry[["anc_0", "anc_1"]].to_numpy(), 0.5)
 
 
+def test_from_legacy_global_ancestry_is_length_weighted():
+    # anc_0 at two close loci, anc_1 at one far locus: 600.5 vs 500.5 of 1101 bp
+    counts = np.array([[[2, 0]], [[2, 0]], [[0, 2]]], dtype=np.int8)
+    loci = pd.DataFrame({"chromosome": ["chr1"] * 3, "physical_position": [100, 200, 1200]})
+    ds = from_legacy(loci, None, counts)
+    np.testing.assert_allclose(ds.la.global_ancestry[["anc_0", "anc_1"]].to_numpy(),
+                               [[600.5 / 1101, 500.5 / 1101]], rtol=1e-6)
+
+
 # ------------------------------------------------------------------ BED
 def test_run_boundaries():
     states = np.array([[2, 0], [2, 0], [1, 1], [0, 2], [0, 2], [2, 0]])

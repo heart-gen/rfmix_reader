@@ -81,9 +81,16 @@ Keep the two in **separate cache directories**. Both write ``<chrom>.zarr``,
 and a cache directory holds one store per chromosome.
 
 ``.rfmix.Q`` supplies ``global_ancestry``. If it is missing,
-global ancestry is derived from the local calls instead: the fraction of
-called haplotype rows per ancestry, counted per row and not weighted by
-length.
+global ancestry is derived from the local calls instead, weighted by length:
+every base pair from the chromosome's first row to its last counts once.
+Bases inside a row's interval ``[variant_position, segment_end]`` belong to
+that row, and the bases between two rows are split equally between them, so
+a contiguous segment weighs its length and a marker weighs half the distance
+to its neighbours. The fraction of an ancestry is the weight of the
+haplotypes called with it over the weight of all called haplotypes.
+:func:`~rfmix_reader.formats.global_ancestry.row_weights` gives the weight of
+each row. Before this release the fallback counted rows without weighting;
+caches built then keep those values until rebuilt with ``overwrite=True``.
 
 FLARE
 -----
@@ -107,7 +114,9 @@ haptools
 ``haptools simgenotype --pop_field`` writes. Without ``--pop_field`` the VCF
 holds genotypes only and there is nothing to parse. Ancestry labels come from
 the ``.bp`` file next to the VCF (or the first records' ``POP`` values) and
-are **sorted**, because haptools defines no order.
+are **sorted**, because haptools defines no order. haptools writes no
+global-ancestry file, so ``global_ancestry`` is always derived from the calls,
+weighted by length as described for RFMix above.
 
 The reader pulls tabix regions of ``region_bp`` (default 1 Mb) in parallel
 (``n_threads``, default 4) and chunks the chromosome by the **contig length

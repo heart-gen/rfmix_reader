@@ -16,7 +16,7 @@ import xarray as xr
 import zarr
 
 from ..formats.base import Chunk, Header
-from ..formats.global_ancestry import fractions_from_counts
+from ..formats.global_ancestry import GlobalAncestryAccumulator
 from . import schema as S
 
 __all__ = ["write_store", "open_store", "store_path"]
@@ -86,7 +86,7 @@ def write_store(
     ploidy = root.create_array(S.PLOIDY, shape=(2,), dtype="int8", dimension_names=(S.PLOIDY,))
     ploidy[:] = np.array([0, 1], dtype=np.int8)
 
-    hap_counts = np.zeros((S_, A), dtype=np.int64)
+    derived = GlobalAncestryAccumulator(S_, A) if header.global_ancestry is None else None
     n_rows = 0
     contig_label: Optional[str] = header.chrom
     iterator = chunks
@@ -108,10 +108,8 @@ def write_store(
             if chunk.posterior is None:
                 raise ValueError("Parser promised posteriors but a chunk has none.")
             post.append(np.asarray(chunk.posterior, dtype=np.float32), axis=0)
-        if header.global_ancestry is None:
-            valid = codes >= 0
-            for a in range(A):
-                hap_counts[:, a] += ((codes == a) & valid).sum(axis=(0, 2))
+        if derived is not None:
+            derived.add(chunk.chrom, chunk.pos, chunk.end, codes)
         if contig_label is None:
             contig_label = str(chunk.chrom[0])
         n_rows += n
@@ -121,7 +119,7 @@ def write_store(
     if header.global_ancestry is not None:
         ga = np.asarray(header.global_ancestry, dtype=np.float32)
     else:
-        ga = fractions_from_counts(hap_counts)
+        ga = derived.fractions()
     ga_arr = root.create_array(
         S.GLOBAL_ANCESTRY, shape=(1, S_, A), dtype="float32",
         dimension_names=(S.CONTIG, S.SAMPLE, S.ANCESTRY),
