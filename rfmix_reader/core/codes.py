@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import numpy as np
 
-__all__ = ["MISSING", "counts_from_hap_codes", "codes_from_counts", "to_str_array"]
+__all__ = ["MISSING", "counts_from_hap_codes", "codes_from_counts", "remap_codes", "to_str_array"]
 
 #: Sentinel for a sample/locus without an ancestry call.
 MISSING = np.int8(-1)
@@ -76,6 +76,19 @@ def codes_from_counts(counts) -> np.ndarray:
     if bad.any():
         codes[bad] = MISSING
     return codes
+
+
+def remap_codes(codes, new_index) -> np.ndarray:
+    """
+    Renumber haplotype ancestry codes: code ``k`` becomes ``new_index[k]``.
+
+    Values outside ``0 .. len(new_index)-1`` (:data:`MISSING` and any other
+    out-of-range value) are returned unchanged.  The dtype is kept.
+    """
+    c = np.asarray(codes)
+    lut = np.asarray(new_index, dtype=c.dtype)
+    valid = (c >= 0) & (c < lut.size)
+    return np.where(valid, lut[np.where(valid, c, 0)], c).astype(c.dtype, copy=False)
 
 
 def to_str_array(values) -> np.ndarray:

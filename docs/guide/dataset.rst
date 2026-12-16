@@ -43,6 +43,20 @@ the other. Never hard-code a code; look it up:
 
 ``global_ancestry`` uses the same order.
 
+To change the order, for example to line up two callers' outputs, use
+``ds.la.reorder_ancestries``. It reorders every variable on the ``ancestry``
+dimension and renumbers the codes to match:
+
+.. code-block:: python
+
+   flare = flare.la.reorder_ancestries(rfmix.la.ancestries)
+
+.. warning::
+
+   Do not reorder with ``ds.sel(ancestry=[...])`` or ``ds.isel(ancestry=...)``.
+   They reorder the labels but not the ``haplotype_ancestry`` codes, so the
+   codes, ``ds.la.counts`` and every export then report the wrong ancestry.
+
 Missing calls
 -------------
 
@@ -86,6 +100,8 @@ registers ``ds.la`` (:class:`~rfmix_reader.core.accessor.LocalAncestryAccessor`)
      - sizes
    * - ``ds.la.sel_chrom``, ``sel_region``
      - contiguous Dataset slices (:doc:`queries`)
+   * - ``ds.la.reorder_ancestries``
+     - the Dataset with the ancestry axis in a given order, codes renumbered
    * - ``ds.la.locus_index``, ``counts_at``, ``at_positions``
      - position lookups (:doc:`queries`)
    * - ``ds.la.to_bed``, ``to_tagore``, ``to_parquet``, ``interpolate``

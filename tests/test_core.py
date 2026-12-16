@@ -84,6 +84,84 @@ def test_accessor_sel_region():
     assert ds.la.sel_region("chr2").sizes["variant"] == 0
 
 
+def _three_ancestry_dataset():
+    # 4 variants, 2 samples, ancestries A/B/C: every code is used, one haplotype is missing
+    codes = np.array([
+        [[0, 1], [2, 2]],
+        [[1, 2], [0, -1]],
+        [[2, 0], [1, 1]],
+        [[0, 0], [2, 1]],
+    ], dtype=np.int8)
+    post = np.random.default_rng(0).random((4, 2, 2, 3)).astype(np.float32)
+    ga = np.array([[0.5, 0.3, 0.2], [0.1, 0.6, 0.3]], dtype=np.float32)
+    return build_dataset(["chr1"] * 4, [100, 200, 300, 400], None, codes, ["S1", "S2"],
+                         ["A", "B", "C"], posterior=post, global_ancestry=ga, chunk_rows=2)
+
+
+def _decoded(ds):
+    """Ancestry label of every haplotype (``-1`` decodes to ``"<missing>"``)."""
+    return np.array(ds.la.ancestries + ["<missing>"])[ds.haplotype_ancestry.values]
+
+
+@pytest.mark.parametrize("lazy", [True, False])
+def test_reorder_ancestries_keeps_labels_with_data(lazy):
+    ds = _three_ancestry_dataset()
+    if not lazy:
+        ds = ds.compute()
+    out = ds.la.reorder_ancestries(["C", "A", "B"])
+    validate(out)
+    assert out.la.ancestries == ["C", "A", "B"]
+    assert hasattr(out.haplotype_ancestry.data, "dask") == lazy
+    # codes are renumbered (A: 0 -> 1, B: 1 -> 2, C: 2 -> 0), so every haplotype keeps its label
+    np.testing.assert_array_equal(out.haplotype_ancestry.values[0], [[1, 2], [0, 0]])
+    np.testing.assert_array_equal(_decoded(out), _decoded(ds))
+    assert out.haplotype_ancestry.values[1, 1, 1] == -1
+    for a in ["A", "B", "C"]:
+        np.testing.assert_array_equal(out.la.counts.sel(ancestry=a).values,
+                                      ds.la.counts.sel(ancestry=a).values)
+        np.testing.assert_array_equal(out.la.posterior.sel(ancestry=a).values,
+                                      ds.la.posterior.sel(ancestry=a).values)
+    g = out.la.global_ancestry
+    assert list(g.columns) == ["sample_id", "C", "A", "B", "chrom"]
+    pd.testing.assert_frame_equal(g[["sample_id", "A", "B", "C", "chrom"]], ds.la.global_ancestry)
+    # the source Dataset is untouched
+    assert ds.la.ancestries == ["A", "B", "C"]
+    np.testing.assert_array_equal(ds.haplotype_ancestry.values[0], [[0, 1], [2, 2]])
+
+
+def test_reorder_ancestries_on_store(tmp_path):
+    codes = _codes()
+    header = Header(samples=["S1", "S2"], ancestries=["EUR", "AFR"], source_files=[], chrom="chr1")
+    chunk = Chunk(np.array(["chr1"] * 5), np.arange(100, 600, 100, dtype=np.int32),
+                  np.arange(100, 600, 100, dtype=np.int32), codes)
+    ds = open_store(write_store(header, [chunk], tmp_path / "chr1.zarr", chunk_rows=2))
+    out = ds.la.reorder_ancestries(["AFR", "EUR"])
+    assert out.la.ancestries == ["AFR", "EUR"]
+    np.testing.assert_array_equal(_decoded(out), _decoded(ds))
+    np.testing.assert_array_equal(out.la.counts.values, ds.la.counts.values[..., ::-1])
+    np.testing.assert_array_equal(out.global_ancestry.values, ds.global_ancestry.values[..., ::-1])
+
+
+def test_reorder_ancestries_identity_and_errors():
+    ds = _three_ancestry_dataset()
+    assert ds.la.reorder_ancestries(("A", "B", "C")) is ds
+    with pytest.raises(ValueError, match=r"missing \['C'\]"):
+        ds.la.reorder_ancestries(["A", "B"])
+    with pytest.raises(ValueError, match=r"unknown \['D'\]"):
+        ds.la.reorder_ancestries(["A", "B", "C", "D"])
+    with pytest.raises(ValueError, match=r"repeats \['A'\]"):
+        ds.la.reorder_ancestries(["A", "A", "B", "C"])
+
+
+def test_remap_codes_leaves_missing_and_out_of_range():
+    from rfmix_reader.core.codes import remap_codes
+
+    codes = np.array([0, 1, 2, -1, 5], dtype=np.int8)
+    out = remap_codes(codes, [2, 0, 1])
+    assert out.dtype == np.int8
+    np.testing.assert_array_equal(out, [2, 0, 1, -1, 5])
+
+
 def test_concat_datasets_two_chromosomes():
     a = _dataset()
     b = build_dataset(["chr2"] * 5, np.arange(10, 60, 10), None, _codes(), ["S1", "S2"], ["EUR", "AFR"],

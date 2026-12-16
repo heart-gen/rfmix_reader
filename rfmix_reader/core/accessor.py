@@ -6,13 +6,13 @@ registers the accessor.
 """
 from __future__ import annotations
 
-from typing import List, Optional, Tuple, TYPE_CHECKING
+from typing import List, Optional, Sequence, Tuple, TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
 import xarray as xr
 
-from .codes import counts_from_hap_codes
+from .codes import counts_from_hap_codes, remap_codes
 from . import schema as S
 
 if TYPE_CHECKING:
@@ -172,6 +172,47 @@ class LocalAncestryAccessor:
         lo = 0 if start is None else int(np.searchsorted(pos, int(start), side="left"))
         hi = pos.size if end is None else int(np.searchsorted(pos, int(end), side="right"))
         return sub.isel({S.VARIANT: slice(lo, hi)})
+
+    def reorder_ancestries(self, labels: Sequence[str]) -> xr.Dataset:
+        """
+        The Dataset with its ancestry axis in the order ``labels``.
+
+        ``labels`` must name every ancestry of :attr:`ancestries` exactly once.
+        Everything on the ``ancestry`` dimension (``posterior``,
+        ``global_ancestry``) is reordered and the ``haplotype_ancestry`` codes
+        are renumbered to match, so :attr:`counts` and every export keep the
+        right labels.  Missing calls stay ``-1``.  Lazy: the codes are
+        renumbered block by block.
+
+        Use this, not ``ds.sel(ancestry=...)``, to change the order: ``sel``
+        reorders the labels but not the codes, which then point at the wrong
+        ancestry.  Typical use is lining up two callers' outputs, e.g.
+        ``flare.la.reorder_ancestries(rfmix.la.ancestries)``.
+        """
+        current = self.ancestries
+        labels = [str(a) for a in labels]
+        repeated = sorted({a for a in labels if labels.count(a) > 1})
+        if repeated:
+            raise ValueError(f"labels repeats {repeated}; name each ancestry once.")
+        missing = [a for a in current if a not in labels]
+        unknown = [a for a in labels if a not in current]
+        if missing or unknown:
+            raise ValueError(
+                f"labels must name every ancestry of the Dataset ({current}) exactly once"
+                + (f"; missing {missing}" if missing else "")
+                + (f"; unknown {unknown}" if unknown else "") + "."
+            )
+        if labels == current:
+            return self._ds
+
+        new_index = np.array([labels.index(a) for a in current], dtype=np.int8)
+        out = self._ds.isel({S.ANCESTRY: [current.index(a) for a in labels]})
+        hap = out[S.HAPLOTYPE_ANCESTRY]
+        if hasattr(hap.data, "map_blocks"):          # dask: stay lazy
+            data = hap.data.map_blocks(remap_codes, new_index=new_index, dtype=np.int8)
+        else:
+            data = remap_codes(hap.data, new_index)
+        return out.assign({S.HAPLOTYPE_ANCESTRY: hap.copy(deep=False, data=data)})
 
     def locus_index(self, chrom: str, positions, *, method: str = "stepwise",
                     tolerance: Optional[int] = None) -> np.ndarray:

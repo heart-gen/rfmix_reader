@@ -108,6 +108,7 @@ every `open_*` call does):
 | `ds.la.global_ancestry` | long DataFrame (`sample_id`, ancestries, `chrom`) |
 | `ds.la.samples`, `.ancestries`, `.chromosomes`, `.n_variants`, `.n_samples` | labels / sizes |
 | `ds.la.sel_chrom("chr21")`, `ds.la.sel_region("chr21", start, end)` | contiguous Dataset slices (binary search on the sorted positions) |
+| `ds.la.reorder_ancestries(["AFR", "EUR"])` | the Dataset with the ancestry axis in that order and the codes renumbered to match (`ds.sel(ancestry=...)` would leave the codes pointing at the wrong ancestry) |
 | `ds.la.to_legacy()` | the legacy (0.5 and earlier) `(loci_df, g_anc, local_array)` triple |
 
 ## Operations

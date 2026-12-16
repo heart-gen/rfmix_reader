@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- `ds.la.reorder_ancestries(labels)` returns the Dataset with its ancestry
+  axis in the given order. It reorders `posterior` and `global_ancestry` and
+  renumbers the `haplotype_ancestry` codes to match (lazily, block by block;
+  missing calls stay `-1`), so two callers' outputs can be lined up by label.
+  Reordering with `ds.sel(ancestry=...)` or `isel` instead leaves the codes
+  numbered for the old order, so `ds.la.counts` and every export report the
+  wrong ancestry; the documentation now warns against it. The renumbering
+  itself is `rfmix_reader.core.codes.remap_codes`.
+
 ## 0.8.0
 
 One feature: an exporter for [LoGicAl](https://github.com/student-jw/LoGicAl)
