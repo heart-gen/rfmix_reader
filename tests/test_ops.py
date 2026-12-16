@@ -127,6 +127,26 @@ def test_at_positions_nearest(msp_dir):
     assert out.loc[0, "AFR_haplotypes"] == 3   # nearest is the last segment (130000)
 
 
+def test_at_positions_nearest_tolerance(msp_dir):
+    ds = open_rfmix(str(msp_dir), verbose=False)     # chr1 segment starts 10000/50000/90000/130000
+    loci = pd.DataFrame({"chrom": ["chr1"] * 4, "pos": [50_000_000, 130500, 9000, 70500],
+                         "tag": ["far", "near", "before", "between"]})
+    far = at_positions(ds, loci, method="nearest")
+    assert far["matched"].all()                      # no cap: 50 Mb away still matches
+    capped = at_positions(ds, loci, method="nearest", tolerance=1000)
+    assert capped["matched"].tolist() == [False, True, True, False]
+    assert capped["tag"].tolist() == loci["tag"].tolist()
+    assert np.isnan(capped.loc[0, "EUR_fraction"]) and capped.loc[0, "n_haplotypes"] == 0
+    pd.testing.assert_frame_equal(capped.loc[[1, 2]], far.loc[[1, 2]])
+    # same rule as locus_index
+    idx = ds.la.locus_index("chr1", loci["pos"], method="nearest", tolerance=1000)
+    assert (idx >= 0).tolist() == capped["matched"].tolist()
+    per = ds.la.at_positions(loci, method="nearest", tolerance=1000, aggregate=False)
+    assert per.loc[per["tag"] == "far", "EUR_copies"].isna().all()
+    # stepwise ignores tolerance, as locus_index does
+    pd.testing.assert_frame_equal(at_positions(ds, loci, tolerance=1000), at_positions(ds, loci))
+
+
 # ------------------------------------------------------------------ parquet
 def test_to_parquet_streaming(msp_dir, tmp_path):
     pytest.importorskip("pyarrow")
@@ -255,12 +275,39 @@ def test_sel_region_is_a_slice_and_matches_mask(msp_dir):
     assert ds.la.sel_region("chr1", 200000, 300000).sizes["variant"] == 0
     assert ds.la.sel_region("chr9").sizes["variant"] == 0
     pos = ds.variant_position.values
+    end = ds.segment_end.values
     chrom = ds.chromosome.values
     rng = np.random.default_rng(1)
     for _ in range(20):
         a, b = sorted(rng.integers(0, 200000, 2))
-        mask = (chrom == "chr1") & (pos >= a) & (pos <= b)
+        mask = (chrom == "chr1") & (end >= a) & (pos <= b)      # rows overlapping [a, b]
         np.testing.assert_array_equal(ds.la.sel_region("chr1", a, b).variant_position.values, pos[mask])
+
+
+def test_sel_region_returns_segments_overlapping_the_region(msp_dir):
+    """A segment that covers the region, or straddles one of its ends, is returned whole."""
+    ds = open_rfmix(str(msp_dir), verbose=False)     # chr1: 10000-49999, 50000-89999, 90000-129999, 130000-169999
+
+    def starts(a, b):
+        return ds.la.sel_region("chr1", a, b).variant_position.values.tolist()
+
+    assert starts(20000, 30000) == [10000]                # inside one segment
+    assert starts(40000, 60000) == [10000, 50000]         # straddles a boundary
+    assert starts(49999, 50000) == [10000, 50000]         # last base of one, first of the next
+    assert starts(169999, 200000) == [130000]             # touches the last base
+    assert starts(5000, 9999) == [] and starts(170000, 200000) == []
+    assert starts(None, 10000) == [10000] and starts(160000, None) == [130000]
+    assert starts(30000, 20000) == []                     # start after end
+    sub = ds.la.sel_region("chr1", 20000, 30000)
+    np.testing.assert_array_equal(sub.la.counts.values, ds.la.counts.values[:1])
+    assert ds.la.sel_region("1", 20000, 30000).sizes["variant"] == 1
+
+
+def test_sel_region_on_markers_keeps_positions_in_range(fb_dir):
+    ds = open_rfmix(str(fb_dir), source="fb", verbose=False)   # markers 5030578 ... 5032000
+    got = ds.la.sel_region("chr1", 5030960, 5031455).variant_position.values.tolist()
+    assert got == [5030960, 5031200, 5031455]
+    assert ds.la.sel_region("chr1", 5030961, 5031199).sizes["variant"] == 0
 
 
 def test_locus_index_stepwise_and_nearest(msp_dir):

@@ -26,6 +26,17 @@
   (`GlobalAncestryAccumulator`, carrying one row across chunk boundaries), so
   the result does not depend on `chunk_rows`. Caches built by earlier
   versions keep their stored values until rebuilt with `overwrite=True`.
+- **Changed values:** `ds.la.sel_region(chrom, start, end)` returns every row
+  whose `[variant_position, segment_end]` overlaps the region. It used to
+  return only rows that *start* inside it, so on `.msp` segments a region
+  inside one segment came back empty and the segment covering the region's
+  start was left out (`sel_region("chr1", 40000, 60000)` on segments starting
+  at 10000 and 50000 returned only the second). Marker callsets (`.fb`,
+  FLARE, haptools) are unaffected.
+- `at_positions` takes `tolerance=` (bp, for `method="nearest"`), as
+  `locus_index` and `counts_at` already did. Without it, `nearest` matched a
+  locus to the closest variant however far away it was; with it, loci beyond
+  the tolerance are `matched=False`.
 
 - **Cache reuse is checked.** A store used to be reused whenever
   `<cache_dir>/<chrom>.zarr` existed, so three cases returned the wrong data

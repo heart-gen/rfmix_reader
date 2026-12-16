@@ -107,7 +107,7 @@ every `open_*` call does):
 | `ds.la.counts` / `.haplotypes` / `.posterior` | lazy DataArrays (posterior may be `None`) |
 | `ds.la.global_ancestry` | long DataFrame (`sample_id`, ancestries, `chrom`) |
 | `ds.la.samples`, `.ancestries`, `.chromosomes`, `.n_variants`, `.n_samples` | labels / sizes |
-| `ds.la.sel_chrom("chr21")`, `ds.la.sel_region("chr21", start, end)` | contiguous Dataset slices (binary search on the sorted positions) |
+| `ds.la.sel_chrom("chr21")`, `ds.la.sel_region("chr21", start, end)` | contiguous Dataset slices: a chromosome, or the rows (markers or whole segments) overlapping a region |
 | `ds.la.reorder_ancestries(["AFR", "EUR"])` | the Dataset with the ancestry axis in that order and the codes renumbered to match (`ds.sel(ancestry=...)` would leave the codes pointing at the wrong ancestry) |
 | `ds.la.to_legacy()` | the legacy (0.5 and earlier) `(loci_df, g_anc, local_array)` triple |
 
@@ -117,7 +117,7 @@ All operations are lazy or streaming; `sample` is an index or a sample ID.
 
 | Operation | Result |
 |---|---|
-| `ds.la.at_positions(loci_df, method="stepwise"\|"nearest", samples=None, aggregate=True)` | ancestry at listed `chrom`/`pos` (haplotype counts and fractions, or per-sample copies with `aggregate=False`) |
+| `ds.la.at_positions(loci_df, method="stepwise"\|"nearest", tolerance=None, samples=None, aggregate=True)` | ancestry at listed `chrom`/`pos` (haplotype counts and fractions, or per-sample copies with `aggregate=False`) |
 | `ds.la.locus_index(chrom, positions, method="stepwise"\|"nearest", tolerance=None)` | index of the variant/segment covering each position (`-1` = none) |
 | `ds.la.counts_at(chrom, positions, ...)` | `(n, sample, ancestry)` int8 counts at those positions |
 | `ds.la.to_bed(sample, min_segment=1)` | constant-ancestry intervals for one sample |

@@ -112,7 +112,7 @@ def counts_at(ds: xr.Dataset, chrom: str, positions, *, method: str = "stepwise"
 def at_positions(
     ds: xr.Dataset, loci: pd.DataFrame, *, chrom_col: str = "chrom", pos_col: str = "pos",
     samples: Optional[Sequence[str]] = None, aggregate: bool = True,
-    method: str = "stepwise",
+    method: str = "stepwise", tolerance: Optional[int] = None,
 ) -> pd.DataFrame:
     """
     Local ancestry at the positions listed in ``loci``.
@@ -133,6 +133,11 @@ def at_positions(
         ``stepwise`` matches a position to the segment/variant whose
         ``[variant_position, segment_end]`` interval contains it (closed on
         both sides); ``nearest`` takes the closest variant.
+    tolerance : int, optional
+        For ``nearest`` only: a locus farther than this many bp from every
+        variant of its chromosome is unmatched.  Without it, ``nearest``
+        matches any locus on a chromosome present in the Dataset, however far
+        it lies from the nearest variant.
 
     Returns
     -------
@@ -171,7 +176,7 @@ def at_positions(
         if v.size == 0:
             continue
         order = v[np.argsort(src_pos[v], kind="stable")]
-        k = _locate(src_pos[order], src_end[order], q_pos[q], method)
+        k = _locate(src_pos[order], src_end[order], q_pos[q], method, tolerance)
         hit[q] = np.where(k >= 0, order[np.clip(k, 0, None)], -1)
 
     matched = hit >= 0
