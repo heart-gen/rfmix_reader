@@ -17,8 +17,9 @@ Build and inspect the Zarr cache, and export LoGicAl bundles.
    rfmix-reader info la_cache_fb/
    rfmix-reader export-logical la_cache_fb/ phased/chr21.vcf.gz logical/ --chrom chr21 --snps-only
 
-``convert`` prints the paths of the stores it wrote (or found; see the reuse
-rule in :ref:`the-cache`). ``export-logical`` prints one bundle directory per
+``convert`` prints the paths of the stores it wrote or reused, and exits
+with an error when an existing store does not match the request (see the
+reuse rules in :ref:`the-cache`). ``export-logical`` prints one bundle directory per
 chromosome.
 
 .. argparse::

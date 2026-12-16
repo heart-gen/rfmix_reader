@@ -4,12 +4,19 @@ Streaming writer / lazy opener for the per-chromosome Zarr cache.
 A store is written once by :func:`write_store` from a parser's chunk stream
 (constant memory: one chunk in flight) and reopened lazily with
 :func:`open_store` as an :class:`xarray.Dataset` following :mod:`rfmix_reader.core.schema`.
+
+A store only appears at its final path once it is complete: it is written
+under a hidden ``.<name>.partial`` directory next to it and renamed at the
+end, so a conversion that is killed leaves no store to be reused.
+:func:`reuse_problem` says whether an existing store can stand in for
+converting a given source again.
 """
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
-from typing import Iterable, Optional
+from typing import Iterable, Optional, Sequence
 
 import numpy as np
 import xarray as xr
@@ -19,12 +26,22 @@ from ..formats.base import Chunk, Header
 from ..formats.global_ancestry import GlobalAncestryAccumulator
 from . import schema as S
 
-__all__ = ["write_store", "open_store", "store_path"]
+__all__ = ["write_store", "open_store", "store_path", "reuse_problem"]
 
 
 def store_path(cache_dir, chrom: str) -> Path:
     """``<cache_dir>/<chrom>.zarr``."""
     return Path(cache_dir) / f"{chrom}.zarr"
+
+
+def _partial_path(path: Path) -> Path:
+    """Where :func:`write_store` builds ``path`` before renaming it into place."""
+    return path.with_name(f".{path.name}.partial")
+
+
+def _file_sizes(files: Iterable[str]) -> dict:
+    """``{basename: size in bytes}`` of the files that exist."""
+    return {Path(f).name: os.path.getsize(f) for f in files if os.path.isfile(f)}
 
 
 def _string_array(group: zarr.Group, name: str, values, dims) -> zarr.Array:
@@ -48,21 +65,39 @@ def write_store(
     chunks : iterable of rfmix_reader.formats.base.Chunk
         Variant blocks in genomic order.
     path : str or Path
-        Destination store (a directory).  Removed first when ``overwrite``.
+        Destination store (a directory).  With ``overwrite`` an existing store
+        is replaced only once the new one is complete.
     chunk_rows : int
         Zarr chunk length along ``variant``.
     source_format : str
-        Recorded in the store attributes.
+        Recorded in the store attributes, with the source files and their
+        sizes (used by :func:`reuse_problem`).
     """
     path = Path(path)
-    if path.exists():
-        if not overwrite:
-            raise FileExistsError(f"{path} already exists (pass overwrite=True).")
-        shutil.rmtree(path)
+    if path.exists() and not overwrite:
+        raise FileExistsError(f"{path} already exists (pass overwrite=True).")
     path.parent.mkdir(parents=True, exist_ok=True)
+    partial = _partial_path(path)
+    if partial.exists():
+        shutil.rmtree(partial)          # left behind by a writer that was killed
+    try:
+        _write_group(header, chunks, partial, path.name, chunk_rows=chunk_rows,
+                     source_format=source_format, verbose=verbose)
+    except BaseException:
+        shutil.rmtree(partial, ignore_errors=True)
+        raise
+    if path.exists():
+        shutil.rmtree(path)
+    partial.rename(path)
+    return path
 
+
+def _write_group(header: Header, chunks: Iterable[Chunk], target: Path, name: str, *,
+                 chunk_rows: int, source_format: str, verbose: bool) -> None:
+    """Write the whole store into ``target``; its attributes go last."""
+    sizes = _file_sizes(header.source_files)       # before reading, so later edits show
     S_, A = header.n_samples, header.n_ancestries
-    root = zarr.open_group(str(path), mode="w")
+    root = zarr.open_group(str(target), mode="w")
 
     hap = root.create_array(
         S.HAPLOTYPE_ANCESTRY, shape=(0, S_, 2), chunks=(chunk_rows, S_, 2),
@@ -92,7 +127,7 @@ def write_store(
     iterator = chunks
     if verbose:
         from tqdm import tqdm
-        iterator = tqdm(chunks, desc=f"Writing {path.name}", unit="chunk")
+        iterator = tqdm(chunks, desc=f"Writing {name}", unit="chunk")
     for chunk in iterator:
         n = len(chunk)
         if n == 0:
@@ -133,10 +168,10 @@ def write_store(
     root.attrs.update({
         "source_format": source_format,
         "source_files": [str(f) for f in header.source_files],
+        "source_file_sizes": sizes,
         "rfmix_reader_version": S._version(),
         "n_variants": int(n_rows),
     })
-    return path
 
 
 def open_store(path) -> xr.Dataset:
@@ -148,3 +183,44 @@ def open_store(path) -> xr.Dataset:
                           S.ANCESTRY, S.PLOIDY, S.CONTIG) if c in ds.variables]
     ds = ds.set_coords(coords)
     return S.validate(ds)
+
+
+def reuse_problem(path, source_format: str, source_files: Sequence[str], *,
+                  posterior: bool = False) -> Optional[str]:
+    """
+    Why the store at ``path`` cannot stand in for converting ``source_files``
+    as ``source_format`` again, or ``None`` when it can.
+
+    The store must not hold phase-corrected output, must be complete (its
+    ``n_variants`` attribute, written last, matches its rows), must come from
+    the same format and the same set of files (by name), and must hold
+    posteriors when ``posterior`` is asked for.  A source file whose size
+    differs from the one recorded at conversion has changed since; stores
+    written before sizes were recorded skip that last check.
+    """
+    try:
+        root = zarr.open_group(str(path), mode="r")
+    except Exception as e:  # not a Zarr group at all
+        return f"it is not a readable Zarr store ({e})"
+    attrs = dict(root.attrs)
+    if attrs.get("phased"):
+        return "it holds phase-corrected output, not a conversion of the source"
+    n = attrs.get("n_variants")
+    if (n is None or S.HAPLOTYPE_ANCESTRY not in root
+            or int(root[S.HAPLOTYPE_ANCESTRY].shape[0]) != int(n)):
+        return "it is incomplete (was its conversion interrupted?)"
+    fmt = attrs.get("source_format")
+    if fmt != source_format:
+        return f"it was converted from {fmt!r} files, not {source_format!r}"
+    if posterior and S.POSTERIOR not in root:
+        return "it has no posteriors (it was built without keep_posteriors=True)"
+    built = sorted(Path(f).name for f in attrs.get("source_files", []))
+    wanted = sorted(Path(f).name for f in source_files)
+    if built != wanted:
+        return f"it was built from {built}, not {wanted}"
+    sizes = attrs.get("source_file_sizes") or {}
+    now = _file_sizes(source_files)
+    changed = [f for f in wanted if f in sizes and f in now and now[f] != sizes[f]]
+    if changed:
+        return f"{', '.join(changed)} changed since it was built"
+    return None

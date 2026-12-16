@@ -42,7 +42,8 @@ Common keyword arguments of ``open_rfmix``, ``open_flare``, ``open_simu`` and
     lazily. Without it the Dataset is built in memory, which is fine for
     ``.msp.tsv`` and small inputs. See :ref:`the-cache`.
 ``overwrite``
-    Rebuild a store that already exists. The default reuses it.
+    Rebuild a store that already exists. The default reuses it if it matches
+    the request, and raises an error otherwise (see :ref:`the-cache`).
 ``chunk_rows``
     Rows per parsing chunk, which is also the Zarr chunk length along
     ``variant`` (default 10,000). See :doc:`performance`.
@@ -78,7 +79,9 @@ stored only with ``keep_posteriors=True``. They are ``float32`` and
 ``cache_dir`` with them (``open_rfmix`` warns otherwise).
 
 Keep the two in **separate cache directories**. Both write ``<chrom>.zarr``,
-and a cache directory holds one store per chromosome.
+and a cache directory holds one store per chromosome; opening one format into
+a directory that holds the other raises an error instead of returning the
+wrong data.
 
 ``.rfmix.Q`` supplies ``global_ancestry``. If it is missing,
 global ancestry is derived from the local calls instead, weighted by length:

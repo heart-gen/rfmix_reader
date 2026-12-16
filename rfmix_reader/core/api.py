@@ -5,6 +5,11 @@ Dataset-returning readers.
 into an in-memory Dataset or, when ``cache_dir`` is given, into a
 per-chromosome Zarr store that is reopened lazily on every later call.
 ``open_local_ancestry`` opens an existing cache; ``convert`` only writes it.
+
+An existing store is reused only when it is complete and was converted from
+the same format and the same, unchanged files, with posteriors when they are
+asked for (:func:`~rfmix_reader.core.zarr_io.reuse_problem`); otherwise the
+call raises ``ValueError`` and nothing is overwritten without ``overwrite``.
 """
 from __future__ import annotations
 
@@ -18,7 +23,7 @@ import xarray as xr
 from ..formats.discover import discover, get_parser, primary_file
 from ..formats.base import Header, chrom_label_from_path
 from . import schema as S
-from .zarr_io import open_store, store_path, write_store
+from .zarr_io import open_store, reuse_problem, store_path, write_store
 
 __all__ = ["open_rfmix", "open_flare", "open_simu", "open_local_ancestry", "convert"]
 
@@ -37,6 +42,18 @@ def _chrom_label(fmt: str, filemap: Dict[str, str], header: Header) -> str:
             "name files with the chromosome (e.g. run_chr21.msp.tsv)."
         )
     return label
+
+
+def _check_reusable(path: Path, fmt: str, filemap: Dict[str, str],
+                    opts: Dict[str, object]) -> None:
+    """Raise unless the existing store at ``path`` can stand in for converting ``filemap``."""
+    problem = reuse_problem(path, fmt, sorted(filemap.values()),
+                            posterior=bool(opts.get("keep_posteriors")))
+    if problem:
+        raise ValueError(
+            f"Cannot reuse {path}: {problem}. Pass overwrite=True (--overwrite) to "
+            "rebuild it, or use another cache_dir."
+        )
 
 
 def _build_in_memory(fmt: str, filemap: Dict[str, str], header: Header,
@@ -89,6 +106,7 @@ def _open_one(fmt: str, filemap: Dict[str, str], *, cache_dir, overwrite: bool,
         label = _chrom_label(fmt, filemap, header)
     path = store_path(cache_dir, label)
     if path.exists() and not overwrite:
+        _check_reusable(path, fmt, filemap, opts)
         if verbose:
             logger.info("Opening cached %s", path)
         return open_store(path)
@@ -138,8 +156,9 @@ def open_rfmix(
     chrom : str, optional
         Restrict to one chromosome.
     cache_dir : str or Path, optional
-        Write/reuse ``<cache_dir>/<chrom>.zarr``.  Without it the Dataset is
-        built in memory (fine for ``msp``; for ``fb`` consider a cache).
+        Write/reuse ``<cache_dir>/<chrom>.zarr``.  An existing store that does
+        not match the request raises ``ValueError``.  Without it the Dataset
+        is built in memory (fine for ``msp``; for ``fb`` consider a cache).
     keep_posteriors : bool
         ``fb`` only: also store the float32 posteriors (``ds.la.posterior``).
     overwrite : bool
@@ -219,8 +238,8 @@ def convert(
 ) -> List[Path]:
     """
     Convert a source into ``<cache_dir>/<chrom>.zarr`` stores (one per
-    chromosome) and return their paths.  Existing stores are skipped unless
-    ``overwrite``.
+    chromosome) and return their paths.  Existing stores are reused, after
+    the same checks as the ``open_*`` readers, unless ``overwrite``.
     """
     parser = get_parser(fmt)
     opts: Dict[str, object] = {}
@@ -238,6 +257,7 @@ def convert(
             label = _chrom_label(fmt, filemap, header)
         target = store_path(cache_dir, label)
         if target.exists() and not overwrite:
+            _check_reusable(target, fmt, filemap, opts)
             if verbose:
                 logger.info("Skipping existing %s", target)
             written.append(target)

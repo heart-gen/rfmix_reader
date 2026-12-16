@@ -150,20 +150,32 @@ With ``cache_dir`` the readers write one Zarr v3 store per chromosome:
   ``merge_phased_zarrs``) follow the same schema. Write them as
   ``<dir>/<chrom>.zarr`` and they reopen with ``open_local_ancestry(<dir>)``.
 
-.. warning::
+Writing and reuse
+~~~~~~~~~~~~~~~~~
 
-   **A store is reused by path, not by content.** If ``<cache_dir>/<chrom>.zarr``
-   exists, ``open_*`` and ``convert`` reopen it and never compare it with the
-   source. Rerunning RFMix and then opening with the same ``cache_dir`` returns
-   the old calls. ``.msp`` and ``.fb`` caches both write ``<chrom>.zarr``, so
-   opening ``.fb`` with ``keep_posteriors=True`` into a directory that already
-   holds the ``.msp`` stores returns the ``.msp`` data, without posteriors.
+A store is built under a hidden ``.<chrom>.zarr.partial`` directory and
+renamed to ``<chrom>.zarr`` only when it is complete. A conversion that is
+interrupted, for example a cluster job that runs out of time, leaves no store
+behind, and the next run converts that chromosome again. With
+``overwrite=True`` the old store is replaced only once the new one is
+complete.
 
-   - Use one cache directory per source and format.
-   - Pass ``overwrite=True`` (``--overwrite`` on the CLI) after the source
-     changes.
-   - Check ``ds.attrs["source_format"]`` and ``ds.attrs["source_files"]`` when
-     in doubt.
+When ``<cache_dir>/<chrom>.zarr`` already exists, ``open_*`` and ``convert``
+reuse it only if it:
+
+- is complete (written by this version, or one whose write finished);
+- holds a conversion of the source, not phase-corrected output;
+- was converted from the same format (``.msp`` and ``.fb`` both write
+  ``<chrom>.zarr``);
+- has posteriors, when ``keep_posteriors=True`` asks for them;
+- was built from the same files, by name, with the same sizes. A changed size
+  means the caller was rerun; a rerun that happens to keep every size is not
+  detected. Stores written before sizes were recorded skip the size check.
+
+Otherwise the call raises a ``ValueError`` that names the store and the
+reason, and nothing is overwritten. Pass ``overwrite=True`` (``--overwrite``
+on the CLI) to rebuild, or use another cache directory. Keeping one cache
+directory per source and format avoids most of these errors.
 
 The pre-0.6 API
 ---------------

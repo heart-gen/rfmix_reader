@@ -27,6 +27,28 @@
   the result does not depend on `chunk_rows`. Caches built by earlier
   versions keep their stored values until rebuilt with `overwrite=True`.
 
+- **Cache reuse is checked.** A store used to be reused whenever
+  `<cache_dir>/<chrom>.zarr` existed, so three cases returned the wrong data
+  without an error: a conversion that was killed partway (a store with only
+  the rows written so far), opening `.fb` into a directory holding `.msp`
+  stores (the `.msp` data), and `keep_posteriors=True` on a store built
+  without posteriors (`posterior` is `None`). Rerunning the caller into the
+  same directory also kept returning the old calls.
+  - `write_store` builds each store under a hidden `.<chrom>.zarr.partial`
+    directory and renames it into place when complete, so an interrupted
+    conversion leaves no store; a partial directory left by a hard kill is
+    removed by the next write. With `overwrite=True` the old store is replaced
+    only once the new one is complete.
+  - `open_*` and `convert` reuse an existing store only when it is complete,
+    is not phase-corrected output, comes from the same format and the same
+    source files (by name, with the sizes now recorded at conversion in
+    `source_file_sizes`), and has posteriors when they are asked for;
+    otherwise they raise a `ValueError` naming the store and the reason, and
+    overwrite nothing (`rfmix-reader convert` exits with that error). The
+    check is `core.zarr_io.reuse_problem`. Stores written before sizes were
+    recorded skip the size check, and a rerun that keeps every file size is
+    not detected.
+
 ## 0.8.0
 
 One feature: an exporter for [LoGicAl](https://github.com/student-jw/LoGicAl)
