@@ -25,6 +25,17 @@ variant's position and ``end`` the last variant's ``segment_end``.
 ``min_segment`` merges runs shorter than that many **variants** into their
 neighbour, which suppresses short noisy switches.
 
+``start`` and ``end`` are **1-based and inclusive**, like the VCF positions
+the callers report: the first row above covers bases 10000 through 89999. A
+BED file is 0-based and half-open, so the frame is not one as it stands. To
+write a BED file, subtract 1 from ``start`` and keep ``end``:
+
+.. code-block:: python
+
+   bed = ds.la.to_bed("Sample_2")
+   bed.assign(start=bed["start"] - 1).to_csv(
+       "Sample_2.bed", sep="\t", header=False, index=False)
+
 ``ds.la.to_tagore(sample, palette="tab10", min_segment=1)`` returns the same
 intervals annotated for TAGORE (``#chr``, ``start``, ``stop``, ``feature``,
 ``size``, ``color``, ``chrCopy``), ready for
@@ -76,6 +87,21 @@ For ``.msp`` segments use ``stepwise``. ``linear`` interpolates between segment
 *starts*, so it blurs a value that is in fact constant across the segment.
 For hard calls use ``nearest`` or ``stepwise``. Rounding ``linear`` per
 ancestry would break the diploid total.
+
+Positions outside a chromosome's called span are filled too. Under every
+method, ``linear`` included, a position before the first source variant gets
+that variant's counts and a position after the last one gets the last
+variant's counts, however far away it is; nothing is extrapolated and nothing
+marks these rows. (Each ``(sample, ancestry)`` column takes its first or last
+*observed* value, so a missing call at the edge is passed over.) To keep only
+positions the caller covered, filter ``variants`` to the span first:
+
+.. code-block:: python
+
+   chr21 = ds.la.sel_chrom("chr21")
+   lo = int(chr21["variant_position"].min())
+   hi = int(chr21["segment_end"].max())
+   inside = variants[(variants["chrom"] == "chr21") & variants["pos"].between(lo, hi)]
 
 Other details:
 
