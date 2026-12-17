@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from rfmix_reader import open_flare, open_local_ancestry, open_rfmix
+from rfmix_reader import open_flare, open_local_ancestry, open_rfmix, open_simu
 from rfmix_reader.processing.phase import PhasingConfig
 
 
@@ -180,3 +180,37 @@ def test_chr21_flare_matches_truth(chr21_lfs, tmp_path):
     r_reader = np.corrcoef(afr[common], truth[common])[0, 1]
     print(f"FLARE via reader ({time.time() - t0:.1f}s): r = {r_reader:.3f}")
     assert r_reader > 0.75
+
+
+@pytest.mark.slow
+def test_chr21_haptools_global_ancestry_is_bp_weighted(chr21_lfs, tmp_path):
+    """
+    haptools writes no global-ancestry file, so the reader derives it from the
+    POP calls, weighted by the base pairs each marker stands for.  The calls
+    copy the simulated segments, so the result must match the base-pair
+    fraction of the ``.bp`` segments over the span the markers cover.
+    """
+    t0 = time.time()
+    ds = open_simu(str(chr21_lfs / "chr21.vcf.gz"), cache_dir=tmp_path, verbose=False)
+    pos = ds.variant_position.values
+    lo, hi = int(pos.min()), int(pos.max())
+
+    # .bp: a "Sample_<i>_<hap>" line, then "POP chrom end_bp end_cM" per segment
+    yri, total, hap, prev = {}, {}, None, 0
+    for line in open(chr21_lfs / "chr21.bp"):
+        parts = line.split()
+        if len(parts) == 1:
+            hap, prev = parts[0].rsplit("_", 1)[0], 0
+        elif parts:
+            end = int(parts[2])
+            covered = max(min(end, hi) - max(prev, lo), 0)
+            yri[hap] = yri.get(hap, 0) + covered * (parts[0] == "YRI")
+            total[hap] = total.get(hap, 0) + covered
+            prev = end
+    expected = pd.Series({k: yri[k] / total[k] for k in total})
+
+    got = ds.la.global_ancestry.set_index("sample_id")["YRI"]
+    assert len(got) == len(expected) == 500
+    diff = (got - expected[got.index]).abs()
+    print(f"\nchr21 haptools ({time.time() - t0:.1f}s): max |derived - .bp| = {diff.max():.6f}")
+    assert diff.max() < 1e-3

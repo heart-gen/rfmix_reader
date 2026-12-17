@@ -74,6 +74,10 @@ def to_bed(ds: xr.Dataset, sample: Union[int, str], *, min_segment: int = 1) -> 
     run), ``end`` (segment end of the last variant), then one
     ``<sample>_<ancestry>`` count column per ancestry.
 
+    ``start`` and ``end`` are 1-based and inclusive, like the source VCF
+    positions.  A BED file is 0-based and half-open: write ``start - 1`` and
+    ``end`` unchanged.
+
     Parameters
     ----------
     sample : int or str

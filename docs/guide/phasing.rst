@@ -48,9 +48,18 @@ The result
 - ``attrs["phased"] = True`` and ``attrs["phasing_method"]``.
 
 Phasing never changes ``ds.la.counts``, only which haplotype carries which
-ancestry. It matters for haplotype-resolved analyses: joining ancestry to
-phased alleles (:doc:`../examples/allele_ancestry`) and the LoGicAl export
-(:doc:`logical`), which applies a ``phase_swapped`` mask automatically.
+ancestry. It matters for analyses that follow one haplotype along the
+chromosome, such as ancestry tract lengths.
+
+It does not change which ancestry an allele sits on at a site. The caller
+inferred ancestry on the same phased haplotypes that carry the alleles, so
+where ``phase`` exchanges the two ancestry haplotypes, the alleles have to be
+exchanged with them, and each allele keeps the ancestry it had. The LoGicAl
+export (:doc:`logical`) does this with the ``phase_swapped`` mask
+automatically, and :doc:`../examples/allele_ancestry` shows how to do it by
+hand; either way the per-site results are the same as on the uncorrected
+Dataset. Exchanging the ancestry without the alleles would pair each allele
+at those cells with the other haplotype's ancestry.
 
 ``phase`` works on **one chromosome**; select it first with
 ``ds.la.sel_chrom(chrom)`` or open with ``chrom=``.

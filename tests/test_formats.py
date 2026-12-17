@@ -6,7 +6,9 @@ import pytest
 from rfmix_reader.core.codes import counts_from_hap_codes
 from rfmix_reader.formats import discover, get_parser
 from rfmix_reader.formats.base import codes_from_pairs
-from rfmix_reader.formats.global_ancestry import fractions_from_counts, frame_to_array
+from rfmix_reader.formats.global_ancestry import (
+    GlobalAncestryAccumulator, fractions_from_counts, frame_to_array, row_weights,
+)
 
 # tests/data/flare: ##ANCESTRY=<EUR=0,AFR=1>; axis 2 == [EUR, AFR]
 FLARE_EXPECTED = np.array([
@@ -48,6 +50,54 @@ def test_frame_to_array_and_fractions():
     with pytest.raises(ValueError, match="sample"):
         frame_to_array(df, ["c"], ["X", "Y"])
     np.testing.assert_allclose(fractions_from_counts([[3, 1], [0, 0]]), [[0.75, 0.25], [0, 0]])
+
+
+def test_row_weights():
+    # contiguous segments: each weighs its own length
+    np.testing.assert_array_equal(row_weights([1, 101, 201], [100, 200, 300]), [100, 100, 100])
+    # markers: half the distance to the neighbours; the weights sum to the span
+    w = row_weights([100, 200, 1200], [100, 200, 1200])
+    np.testing.assert_array_equal(w, [50.5, 550, 500.5])
+    assert w.sum() == 1200 - 100 + 1
+    # segments with gaps: the uncovered bases are split between the two sides
+    np.testing.assert_array_equal(row_weights([1, 21], [10, 30]), [15, 15])
+    # no bridging across a chromosome change; overlaps add nothing
+    np.testing.assert_array_equal(
+        row_weights([100, 200, 300, 400], [100, 200, 300, 400], ["chr1", "chr1", "chr2", "chr2"]),
+        [50.5, 50.5, 50.5, 50.5])
+    np.testing.assert_array_equal(row_weights([1, 5], [10, 20]), [10, 16])
+
+
+def test_global_ancestry_is_length_weighted():
+    # one sample, A/A at two close markers, B/B at one far marker:
+    # 2 of 3 rows are A, but A covers only 600.5 of 1101 bp
+    acc = GlobalAncestryAccumulator(1, 2)
+    acc.add(["chr1"] * 3, [100, 200, 1200], [100, 200, 1200],
+            np.array([[[0, 0]], [[0, 0]], [[1, 1]]], dtype=np.int8))
+    np.testing.assert_allclose(acc.fractions(), [[600.5 / 1101, 500.5 / 1101]], rtol=1e-6)
+
+
+def test_global_ancestry_accumulator_ignores_block_boundaries(monkeypatch):
+    import rfmix_reader.formats.global_ancestry as ga
+
+    rng = np.random.default_rng(1)
+    n, s, k = 40, 7, 3
+    pos = np.sort(rng.choice(100_000, n, replace=False)).astype(np.int32) + 1
+    end = pos + rng.integers(0, 50, n).astype(np.int32) * (rng.random(n) < 0.5)
+    chrom = np.array(["chr1"] * 25 + ["chr2"] * 15)
+    codes = rng.integers(-1, k, (n, s, 2)).astype(np.int8)
+
+    # direct formula: weight x haplotypes called k, over weight x called haplotypes
+    w = row_weights(pos, end, chrom)
+    hits = np.stack([(codes == a).sum(-1) for a in range(k)], -1)           # (n, s, k)
+    expected = fractions_from_counts(np.einsum("l,lsk->sk", w, hits))
+
+    monkeypatch.setattr(ga, "_TILE_ELEMENTS", 3 * s)                        # 3-row tiles
+    for cuts in ([], [1, 2, 3], [10, 25, 26, 39], list(range(1, n))):
+        acc = GlobalAncestryAccumulator(s, k)
+        for lo, hi in zip([0] + cuts, cuts + [n]):
+            acc.add(chrom[lo:hi], pos[lo:hi], end[lo:hi], codes[lo:hi])
+        np.testing.assert_allclose(acc.fractions(), expected, rtol=1e-6)
 
 
 def test_discover_formats(msp_dir, fb_dir, flare_dir, simu_dir):

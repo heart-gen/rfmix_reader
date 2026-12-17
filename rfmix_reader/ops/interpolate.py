@@ -68,6 +68,12 @@ def interpolate(
     float32 DataArray with ``chromosome`` / ``variant_position`` coordinates.
     Missing calls (``-1``) are treated as gaps and filled.
 
+    Positions outside a chromosome's called span are filled as well: under
+    every method, positions before the first source variant take its counts
+    and positions after the last take the last variant's, however far away.
+    Filter ``variants`` to ``[variant_position.min(), segment_end.max()]`` of
+    each chromosome first to keep only positions the caller covered.
+
     ``max_chunk_bytes`` caps the bytes one interpolation chunk may hold; ``None``
     (the default here) uses the budget of
     :func:`rfmix_reader.processing.imputation.interpolate_array`.

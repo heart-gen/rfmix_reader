@@ -6,13 +6,13 @@ registers the accessor.
 """
 from __future__ import annotations
 
-from typing import List, Optional, Tuple, TYPE_CHECKING
+from typing import List, Optional, Sequence, Tuple, TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
 import xarray as xr
 
-from .codes import counts_from_hap_codes
+from .codes import counts_from_hap_codes, remap_codes
 from . import schema as S
 
 if TYPE_CHECKING:
@@ -131,8 +131,9 @@ class LocalAncestryAccessor:
         Columns are ``sample_id``, one column per ancestry (tool order) and
         ``chrom``, with one block of rows per contig.  The values come from
         the caller's global-ancestry file (``.rfmix.Q``, ``.global.anc.gz``)
-        when there is one, and otherwise from the fraction of called
-        haplotype rows per ancestry.
+        when there is one, and otherwise from the called haplotypes, each
+        weighted by the base pairs its row stands for (see
+        :func:`~rfmix_reader.formats.global_ancestry.row_weights`).
         """
         if S.GLOBAL_ANCESTRY not in self._ds:
             return None
@@ -159,19 +160,77 @@ class LocalAncestryAccessor:
     def sel_region(self, chrom: str, start: Optional[int] = None,
                    end: Optional[int] = None) -> xr.Dataset:
         """
-        Variants on ``chrom`` with ``start <= position <= end`` (inclusive);
-        empty when the chromosome is absent.  A contiguous slice of the
-        chromosome (binary search on the sorted positions), so only the
-        touched Zarr chunks are read afterwards.
+        Variants on ``chrom`` that overlap ``[start, end]`` (inclusive); empty
+        when the chromosome is absent.
+
+        A row overlaps when its interval ``[variant_position, segment_end]``
+        does, so a segment (``.msp``) that covers the region, or straddles one
+        of its ends, is returned whole.  For marker callsets, where
+        ``segment_end == variant_position``, this is ``start <= position <=
+        end``.  The result is a slice of the chromosome, so only the touched
+        Zarr chunks are read afterwards.
         """
         try:
             sub = self.sel_chrom(chrom)
         except KeyError:
             return self._ds.isel({S.VARIANT: slice(0, 0)})
         pos = np.asarray(sub[S.VARIANT_POSITION].values, dtype=np.int64)
-        lo = 0 if start is None else int(np.searchsorted(pos, int(start), side="left"))
-        hi = pos.size if end is None else int(np.searchsorted(pos, int(end), side="right"))
-        return sub.isel({S.VARIANT: slice(lo, hi)})
+        ends = (np.asarray(sub[S.SEGMENT_END].values, dtype=np.int64)
+                if S.SEGMENT_END in sub.coords else pos)
+        keep = np.ones(pos.size, dtype=bool)
+        if start is not None and end is not None and int(start) > int(end):
+            keep[:] = False                       # an empty region overlaps nothing
+        if end is not None:
+            keep &= pos <= int(end)
+        if start is not None:
+            keep &= ends >= int(start)
+        idx = np.flatnonzero(keep)
+        if idx.size == 0:
+            return sub.isel({S.VARIANT: slice(0, 0)})
+        if idx[-1] - idx[0] + 1 == idx.size:      # always, unless segments overlap
+            return sub.isel({S.VARIANT: slice(int(idx[0]), int(idx[-1]) + 1)})
+        return sub.isel({S.VARIANT: idx})
+
+    def reorder_ancestries(self, labels: Sequence[str]) -> xr.Dataset:
+        """
+        The Dataset with its ancestry axis in the order ``labels``.
+
+        ``labels`` must name every ancestry of :attr:`ancestries` exactly once.
+        Everything on the ``ancestry`` dimension (``posterior``,
+        ``global_ancestry``) is reordered and the ``haplotype_ancestry`` codes
+        are renumbered to match, so :attr:`counts` and every export keep the
+        right labels.  Missing calls stay ``-1``.  Lazy: the codes are
+        renumbered block by block.
+
+        Use this, not ``ds.sel(ancestry=...)``, to change the order: ``sel``
+        reorders the labels but not the codes, which then point at the wrong
+        ancestry.  Typical use is lining up two callers' outputs, e.g.
+        ``flare.la.reorder_ancestries(rfmix.la.ancestries)``.
+        """
+        current = self.ancestries
+        labels = [str(a) for a in labels]
+        repeated = sorted({a for a in labels if labels.count(a) > 1})
+        if repeated:
+            raise ValueError(f"labels repeats {repeated}; name each ancestry once.")
+        missing = [a for a in current if a not in labels]
+        unknown = [a for a in labels if a not in current]
+        if missing or unknown:
+            raise ValueError(
+                f"labels must name every ancestry of the Dataset ({current}) exactly once"
+                + (f"; missing {missing}" if missing else "")
+                + (f"; unknown {unknown}" if unknown else "") + "."
+            )
+        if labels == current:
+            return self._ds
+
+        new_index = np.array([labels.index(a) for a in current], dtype=np.int8)
+        out = self._ds.isel({S.ANCESTRY: [current.index(a) for a in labels]})
+        hap = out[S.HAPLOTYPE_ANCESTRY]
+        if hasattr(hap.data, "map_blocks"):          # dask: stay lazy
+            data = hap.data.map_blocks(remap_codes, new_index=new_index, dtype=np.int8)
+        else:
+            data = remap_codes(hap.data, new_index)
+        return out.assign({S.HAPLOTYPE_ANCESTRY: hap.copy(deep=False, data=data)})
 
     def locus_index(self, chrom: str, positions, *, method: str = "stepwise",
                     tolerance: Optional[int] = None) -> np.ndarray:

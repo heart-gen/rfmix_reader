@@ -361,6 +361,8 @@ def interpolate_array(
     - The function processes the data in chunks to manage memory usage for large
       datasets.
     - Progress is displayed using a tqdm progress bar.
+    - Rows before a column's first observed value or after its last take that
+      value under every method; nothing is extrapolated.
 
     Examples
     --------

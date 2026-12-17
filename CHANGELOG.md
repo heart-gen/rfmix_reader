@@ -1,5 +1,65 @@
 # Changelog
 
+## Unreleased
+
+- `ds.la.reorder_ancestries(labels)` returns the Dataset with its ancestry
+  axis in the given order. It reorders `posterior` and `global_ancestry` and
+  renumbers the `haplotype_ancestry` codes to match (lazily, block by block;
+  missing calls stay `-1`), so two callers' outputs can be lined up by label.
+  Reordering with `ds.sel(ancestry=...)` or `isel` instead leaves the codes
+  numbered for the old order, so `ds.la.counts` and every export report the
+  wrong ancestry; the documentation now warns against it. The renumbering
+  itself is `rfmix_reader.core.codes.remap_codes`.
+- **Changed values:** when a source has no global-ancestry file (haptools
+  always; RFMix without `.rfmix.Q`, FLARE without `.global.anc.gz`,
+  `from_legacy` without `g_anc`), `global_ancestry` is now weighted by length
+  instead of counting rows. Every base pair from a chromosome's first row to
+  its last counts once: bases inside a row's `[variant_position,
+  segment_end]` belong to it and the bases between two rows are split equally,
+  so a contiguous `.msp` segment weighs its length and a marker half the
+  distance to its neighbours (`formats.global_ancestry.row_weights`). Counting
+  rows made a 1 kb segment weigh as much as a 10 Mb one and let dense
+  marker regions dominate. On the bundled chr21 haptools simulation (1.0M markers,
+  500 samples) the derived YRI fraction now matches the base-pair fraction of
+  the simulated `.bp` segments to within 0.00025 for every sample; a new slow
+  test checks this. The weights are accumulated while the cache is written
+  (`GlobalAncestryAccumulator`, carrying one row across chunk boundaries), so
+  the result does not depend on `chunk_rows`. Caches built by earlier
+  versions keep their stored values until rebuilt with `overwrite=True`.
+- **Changed values:** `ds.la.sel_region(chrom, start, end)` returns every row
+  whose `[variant_position, segment_end]` overlaps the region. It used to
+  return only rows that *start* inside it, so on `.msp` segments a region
+  inside one segment came back empty and the segment covering the region's
+  start was left out (`sel_region("chr1", 40000, 60000)` on segments starting
+  at 10000 and 50000 returned only the second). Marker callsets (`.fb`,
+  FLARE, haptools) are unaffected.
+- `at_positions` takes `tolerance=` (bp, for `method="nearest"`), as
+  `locus_index` and `counts_at` already did. Without it, `nearest` matched a
+  locus to the closest variant however far away it was; with it, loci beyond
+  the tolerance are `matched=False`.
+
+- **Cache reuse is checked.** A store used to be reused whenever
+  `<cache_dir>/<chrom>.zarr` existed, so three cases returned the wrong data
+  without an error: a conversion that was killed partway (a store with only
+  the rows written so far), opening `.fb` into a directory holding `.msp`
+  stores (the `.msp` data), and `keep_posteriors=True` on a store built
+  without posteriors (`posterior` is `None`). Rerunning the caller into the
+  same directory also kept returning the old calls.
+  - `write_store` builds each store under a hidden `.<chrom>.zarr.partial`
+    directory and renames it into place when complete, so an interrupted
+    conversion leaves no store; a partial directory left by a hard kill is
+    removed by the next write. With `overwrite=True` the old store is replaced
+    only once the new one is complete.
+  - `open_*` and `convert` reuse an existing store only when it is complete,
+    is not phase-corrected output, comes from the same format and the same
+    source files (by name, with the sizes now recorded at conversion in
+    `source_file_sizes`), and has posteriors when they are asked for;
+    otherwise they raise a `ValueError` naming the store and the reason, and
+    overwrite nothing (`rfmix-reader convert` exits with that error). The
+    check is `core.zarr_io.reuse_problem`. Stores written before sizes were
+    recorded skip the size check, and a rerun that keeps every file size is
+    not detected.
+
 ## 0.8.0
 
 One feature: an exporter for [LoGicAl](https://github.com/student-jw/LoGicAl)

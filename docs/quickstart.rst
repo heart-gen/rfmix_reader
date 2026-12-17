@@ -108,13 +108,13 @@ The same conversion from the shell:
    posterior:  no
    source:     msp
 
-.. warning::
+.. note::
 
-   A cache is reused when it is **present**, whatever it contains: if
-   ``la_cache/chr1.zarr`` exists, ``open_rfmix(..., cache_dir="la_cache/")``
-   reopens it and does not look at the source again. After rerunning the
-   caller, pass ``overwrite=True`` or use a fresh directory. See
-   :doc:`guide/dataset`.
+   An existing ``la_cache/chr1.zarr`` is reused only when it matches the
+   request: same format and source files, posteriors if asked for, and a
+   complete write. Otherwise ``open_rfmix`` raises an error naming the
+   reason; pass ``overwrite=True`` or use a fresh directory. See
+   :ref:`the-cache`.
 
 Query positions
 ---------------

@@ -7,13 +7,21 @@ Slices
 .. code-block:: python
 
    chr21 = ds.la.sel_chrom("chr21")                          # every variant of chr21, in order
-   window = ds.la.sel_region("chr21", 15_000_000, 20_000_000)  # start <= position <= end
+   window = ds.la.sel_region("chr21", 15_000_000, 20_000_000)  # rows overlapping the region
 
-Both return a Dataset that is a contiguous slice of the parent, found by
-binary search on the sorted positions, so only the Zarr chunks they touch are
-read later. ``sel_chrom`` raises :class:`KeyError` for an absent chromosome;
-``sel_region`` returns an empty Dataset instead. ``"21"`` and ``"chr21"`` are
-equivalent.
+Both return a Dataset that is a contiguous slice of the parent, so only the
+Zarr chunks they touch are read later. ``sel_chrom`` raises :class:`KeyError`
+for an absent chromosome; ``sel_region`` returns an empty Dataset instead.
+``"21"`` and ``"chr21"`` are equivalent.
+
+``sel_region(chrom, start, end)`` returns every row whose interval
+``[variant_position, segment_end]`` overlaps ``[start, end]`` (both
+inclusive). For a marker callset (``.fb``, FLARE, haptools) that means the
+markers with ``start <= position <= end``. For ``.msp`` segments it includes
+a segment that covers the whole region, or straddles one of its ends, so a
+gene inside one long segment still gets that segment. The rows are whole
+segments: the first may start before ``start`` and the last end after
+``end``.
 
 Position lookups
 ----------------
@@ -47,8 +55,13 @@ or a chromosome that is absent.
 ``counts_at(chrom, positions, method=, tolerance=)``
     ``(len(positions), sample, ancestry)`` int8 counts. Unmatched rows are
     ``-1``, and only the chunks holding matched variants are read.
-``at_positions(loci, method=, samples=, aggregate=)``
+``at_positions(loci, method=, tolerance=, samples=, aggregate=)``
     A table keyed by a DataFrame of loci (see below).
+
+Without ``tolerance``, ``nearest`` matches every position on a chromosome
+present in the Dataset, however far it lies from the closest variant. Set a
+``tolerance`` for marker callsets unless the markers cover the whole span you
+query. ``stepwise`` ignores ``tolerance``.
 
 The indexed access pattern for QTL mapping
 ------------------------------------------

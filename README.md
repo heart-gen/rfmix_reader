@@ -107,7 +107,8 @@ every `open_*` call does):
 | `ds.la.counts` / `.haplotypes` / `.posterior` | lazy DataArrays (posterior may be `None`) |
 | `ds.la.global_ancestry` | long DataFrame (`sample_id`, ancestries, `chrom`) |
 | `ds.la.samples`, `.ancestries`, `.chromosomes`, `.n_variants`, `.n_samples` | labels / sizes |
-| `ds.la.sel_chrom("chr21")`, `ds.la.sel_region("chr21", start, end)` | contiguous Dataset slices (binary search on the sorted positions) |
+| `ds.la.sel_chrom("chr21")`, `ds.la.sel_region("chr21", start, end)` | contiguous Dataset slices: a chromosome, or the rows (markers or whole segments) overlapping a region |
+| `ds.la.reorder_ancestries(["AFR", "EUR"])` | the Dataset with the ancestry axis in that order and the codes renumbered to match (`ds.sel(ancestry=...)` would leave the codes pointing at the wrong ancestry) |
 | `ds.la.to_legacy()` | the legacy (0.5 and earlier) `(loci_df, g_anc, local_array)` triple |
 
 ## Operations
@@ -116,13 +117,13 @@ All operations are lazy or streaming; `sample` is an index or a sample ID.
 
 | Operation | Result |
 |---|---|
-| `ds.la.at_positions(loci_df, method="stepwise"\|"nearest", samples=None, aggregate=True)` | ancestry at listed `chrom`/`pos` (haplotype counts and fractions, or per-sample copies with `aggregate=False`) |
+| `ds.la.at_positions(loci_df, method="stepwise"\|"nearest", tolerance=None, samples=None, aggregate=True)` | ancestry at listed `chrom`/`pos` (haplotype counts and fractions, or per-sample copies with `aggregate=False`) |
 | `ds.la.locus_index(chrom, positions, method="stepwise"\|"nearest", tolerance=None)` | index of the variant/segment covering each position (`-1` = none) |
 | `ds.la.counts_at(chrom, positions, ...)` | `(n, sample, ancestry)` int8 counts at those positions |
-| `ds.la.to_bed(sample, min_segment=1)` | constant-ancestry intervals for one sample |
+| `ds.la.to_bed(sample, min_segment=1)` | constant-ancestry intervals for one sample (1-based, inclusive; subtract 1 from `start` for BED) |
 | `ds.la.to_tagore(sample, palette="tab10")` | the BED annotated for TAGORE; plot with `plot_local_ancestry_tagore` |
 | `ds.la.to_parquet(outdir, prefix=..., rows_per_file=...)` | `<prefix>.<chrom>-<k>.parquet` (`chrom`, `pos`, `hap`, then `<sample>_<ancestry>` int8 columns), one dask block at a time |
-| `ds.la.interpolate(variants_df, zarr_outdir, method="linear"\|"nearest"\|"stepwise")` | counts on a denser variant grid, Zarr-backed per chromosome; missing calls are filled |
+| `ds.la.interpolate(variants_df, zarr_outdir, method="linear"\|"nearest"\|"stepwise")` | counts on a denser variant grid, Zarr-backed per chromosome; missing calls are filled, and positions beyond a chromosome's first or last call take that call's counts |
 | `ds.la.phase(config=PhasingConfig())` | phase-corrected haplotype codes (single chromosome) |
 | `ds.la.to_logical(vcf, outdir, method=..., max_distance=...)` | a [LoGicAl](https://github.com/student-jw/LoGicAl) input bundle: the `.fb` posteriors aligned with the phased VCF, per chromosome (see below) |
 

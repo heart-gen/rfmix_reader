@@ -127,7 +127,13 @@ def test_open_simu_and_convert(simu_dir, tmp_path):
     assert ds.variant_position.values.tolist() == [100, 5000, 1500000]
     g = ds.la.global_ancestry
     np.testing.assert_allclose(g[["CEU", "NAT", "YRI"]].sum(axis=1), 1.0, atol=1e-6)
-    np.testing.assert_allclose(g.loc[0, ["CEU", "NAT", "YRI"]].to_numpy(dtype=float), [0.5, 0, 0.5])
+    # no global file: derived from the calls, weighted by the bp each marker stands for
+    # (half the distance to its neighbours): 2450.5, 749950 and 747500.5 bp
+    w = np.array([2450.5, 749950.0, 747500.5])
+    # Sample_1 is YRI/YRI, YRI/CEU, CEU/CEU
+    np.testing.assert_allclose(g.loc[0, ["CEU", "NAT", "YRI"]].to_numpy(dtype=float),
+                               [(w[1] + 2 * w[2]) / (2 * w.sum()), 0, (2 * w[0] + w[1]) / (2 * w.sum())],
+                               atol=1e-6)
 
     paths = convert(str(simu_dir), "haptools", tmp_path, verbose=False)
     assert [p.name for p in paths] == ["chr21.zarr"]
