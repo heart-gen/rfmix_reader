@@ -79,7 +79,7 @@ def _swap_in(partial: Path, path: Path, overwrite: bool) -> None:
             old = None
     try:
         os.rename(partial, path)
-    except BaseException as e:
+    except Exception as e:
         lost_race = isinstance(e, OSError) and path.exists()
         if old is not None and not path.exists():
             os.rename(old, path)                 # put the old store back
