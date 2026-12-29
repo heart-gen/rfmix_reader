@@ -182,6 +182,12 @@ reason, and nothing is overwritten. Pass ``overwrite=True`` (``--overwrite``
 on the CLI) to rebuild, or use another cache directory. Keeping one cache
 directory per source and format avoids most of these errors.
 
+``overwrite=True`` replaces the store for every process that uses the cache
+directory. Run it on its own: a process that still has the old store open
+lazily reads from the new one afterwards, and two overwrites at once leave
+the store of whichever finishes last, with an error for a caller whose
+request that store does not meet.
+
 The pre-0.6 API
 ---------------
 

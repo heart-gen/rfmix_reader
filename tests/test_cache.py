@@ -122,6 +122,82 @@ def test_open_keeps_a_store_another_process_wrote_meanwhile(msp_dir, tmp_path, m
     assert os.stat(target).st_ino != inodes[0]
 
 
+def _publish_between_the_renames(monkeypatch, target, competitor):
+    """Make ``competitor`` appear at ``target`` right after an overwrite moved the old store aside."""
+    real_rename, done = os.rename, []
+
+    def rename(src, dst):
+        real_rename(src, dst)
+        if not done and os.fspath(src) == os.fspath(target):
+            done.append(True)
+            real_rename(competitor, target)    # the other overwriter publishes first
+
+    monkeypatch.setattr(zarr_io.os, "rename", rename)
+    return done
+
+
+def test_overwrite_race_publishes_this_callers_store(fb_dir, tmp_path, monkeypatch):
+    # two callers overwrite at once; the other one's store has no posteriors
+    cache, other = tmp_path / "cache", tmp_path / "other"
+    open_rfmix(str(fb_dir), source="fb", cache_dir=cache, verbose=False)
+    convert(str(fb_dir), "fb", other, verbose=False)
+    done = _publish_between_the_renames(monkeypatch, cache / "chr1.zarr", other / "chr1.zarr")
+
+    ds = open_rfmix(str(fb_dir), source="fb", keep_posteriors=True, overwrite=True,
+                    cache_dir=cache, verbose=False)
+    assert done and ds.la.posterior is not None        # not the competing store
+    assert sorted(p.name for p in cache.iterdir()) == ["chr1.zarr"]
+
+
+def test_store_replaced_after_an_overwrite_is_checked(fb_dir, tmp_path, monkeypatch):
+    from rfmix_reader.core import api
+
+    cache, other = tmp_path / "cache", tmp_path / "other"
+    convert(str(fb_dir), "fb", other, verbose=False)
+    real_write = api.write_store
+
+    def write_then_lose_the_store(*args, **kwargs):
+        out = real_write(*args, **kwargs)
+        shutil.rmtree(out)                     # a concurrent overwrite, after this one published
+        shutil.copytree(other / "chr1.zarr", out)
+        return out
+
+    monkeypatch.setattr(api, "write_store", write_then_lose_the_store)
+    with pytest.raises(ValueError, match="replaced by another process.*no posteriors"):
+        open_rfmix(str(fb_dir), source="fb", keep_posteriors=True, overwrite=True,
+                   cache_dir=cache, verbose=False)
+
+
+def test_dataset_is_checked_not_only_the_path(fb_dir, tmp_path, monkeypatch):
+    # the store is replaced after its path passed the check and before it is opened
+    from rfmix_reader.core import api
+
+    cache, other = tmp_path / "cache", tmp_path / "other"
+    convert(str(fb_dir), "fb", other, verbose=False)               # no posteriors
+    real_open, swaps = api.open_store, []
+
+    def open_after_a_swap(path):
+        if swaps:
+            swaps.pop()
+            shutil.rmtree(path)
+            shutil.copytree(other / "chr1.zarr", path)
+        return real_open(path)
+
+    monkeypatch.setattr(api, "open_store", open_after_a_swap)
+    swaps.append(True)
+    with pytest.raises(ValueError, match="replaced by another process.*no posteriors"):
+        open_rfmix(str(fb_dir), source="fb", keep_posteriors=True, overwrite=True,
+                   cache_dir=cache, verbose=False)
+
+    # the same for a plain reuse of an existing store
+    ds = open_rfmix(str(fb_dir), source="fb", keep_posteriors=True, overwrite=True,
+                    cache_dir=cache, verbose=False)
+    assert ds.la.posterior is not None
+    swaps.append(True)
+    with pytest.raises(ValueError, match="Cannot reuse.*no posteriors"):
+        open_rfmix(str(fb_dir), source="fb", keep_posteriors=True, cache_dir=cache, verbose=False)
+
+
 def test_overwrite_never_leaves_part_of_a_store(msp_dir, tmp_path, monkeypatch):
     parser, filemap, header = _msp_chr1(msp_dir)
     target = tmp_path / "chr1.zarr"
@@ -149,7 +225,7 @@ def test_overwrite_never_leaves_part_of_a_store(msp_dir, tmp_path, monkeypatch):
                     chunk_rows=1, source_format="msp")
     monkeypatch.undo()
 
-    assert calls[0][0] == "chr1.zarr" and calls[0][1].endswith(".old")
+    assert calls[0][0] == "chr1.zarr" and calls[0][1].endswith(".0.old")
     assert sorted(p.name for p in tmp_path.iterdir()) == ["chr1.zarr"]     # the old store, put back
     np.testing.assert_array_equal(open_local_ancestry(tmp_path).haplotype_ancestry.values, before)
 

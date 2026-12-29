@@ -30,7 +30,7 @@ from ..formats.base import Chunk, Header
 from ..formats.global_ancestry import GlobalAncestryAccumulator
 from . import schema as S
 
-__all__ = ["write_store", "open_store", "store_path", "reuse_problem"]
+__all__ = ["write_store", "open_store", "store_path", "reuse_problem", "dataset_reuse_problem"]
 
 
 def store_path(cache_dir, chrom: str) -> Path:
@@ -67,28 +67,42 @@ def _swap_in(partial: Path, path: Path, overwrite: bool) -> None:
     Move the finished ``partial`` to ``path``, which never holds part of a store.
 
     With ``overwrite`` an existing store is renamed aside first and deleted
-    only after the new one is in place.  When another writer put a store at
-    ``path`` in the meantime, that one is kept and ``partial`` is discarded.
+    only after the new one is in place, and ``partial`` is what ``path`` holds
+    when this returns: a store that another writer puts there between the two
+    renames is replaced as well (the last writer to finish wins).  Without
+    ``overwrite`` such a store is kept and ``partial`` is discarded.
+
+    The clean-up is in ``finally`` so that it also runs when the swap is
+    interrupted (``KeyboardInterrupt``): the old store is put back.
     """
-    old: Optional[Path] = None
-    if overwrite:
-        old = partial.with_suffix(".old")
+    attempt = 0
+    while True:
+        old: Optional[Path] = None
+        if overwrite:
+            old = partial.with_name(f"{partial.stem}.{attempt}.old")
+            try:
+                os.rename(path, old)
+            except FileNotFoundError:
+                old = None
+        published = collided = False
         try:
-            os.rename(path, old)
-        except FileNotFoundError:
-            old = None
-    try:
-        os.rename(partial, path)
-    except Exception as e:
-        lost_race = isinstance(e, OSError) and path.exists()
-        if old is not None and not path.exists():
-            os.rename(old, path)                 # put the old store back
-            old = None
-        shutil.rmtree(partial, ignore_errors=True)
-        if not lost_race:
-            raise
-    if old is not None:
-        shutil.rmtree(old, ignore_errors=True)
+            os.rename(partial, path)
+            published = True
+        except OSError:
+            collided = path.exists()             # another writer's store got there first
+            if not collided:
+                raise
+        finally:
+            if not published and old is not None and not path.exists():
+                os.rename(old, path)             # put the old store back
+                old = None
+            if old is not None:
+                shutil.rmtree(old, ignore_errors=True)
+            if not published and not (collided and overwrite):
+                shutil.rmtree(partial, ignore_errors=True)
+        if published or not overwrite:
+            return
+        attempt += 1                             # overwrite: replace the other writer's store too
 
 
 def _plain_name(f) -> str:
@@ -124,9 +138,9 @@ def write_store(
         Variant blocks in genomic order.
     path : str or Path
         Destination store (a directory).  With ``overwrite`` an existing store
-        is replaced only once the new one is complete.  Without it, a store
-        that another writer puts at ``path`` while this one is writing is
-        kept, and this writer's copy is discarded.
+        is replaced only once the new one is complete, including one that
+        another writer puts at ``path`` while this one is writing.  Without
+        it, such a store is kept and this writer's copy is discarded.
     chunk_rows : int
         Zarr chunk length along ``variant``.
     source_format : str
@@ -260,17 +274,39 @@ def reuse_problem(path, source_format: str, source_files: Sequence[str], *,
         root = zarr.open_group(str(path), mode="r")
     except Exception as e:  # not a Zarr group at all
         return f"it is not a readable Zarr store ({e})"
-    attrs = dict(root.attrs)
+    n_rows = (int(root[S.HAPLOTYPE_ANCESTRY].shape[0])
+              if S.HAPLOTYPE_ANCESTRY in root else None)
+    return _request_problem(dict(root.attrs), n_rows, S.POSTERIOR in root,
+                            source_format, source_files, posterior)
+
+
+def dataset_reuse_problem(ds: xr.Dataset, source_format: str, source_files: Sequence[str], *,
+                          posterior: bool = False) -> Optional[str]:
+    """
+    :func:`reuse_problem` for a Dataset already opened from a store.
+
+    A store can be replaced by another process between a check of its path
+    and opening it; checking the opened Dataset tests what the caller is
+    actually given.
+    """
+    n_rows = int(ds.sizes[S.VARIANT]) if S.HAPLOTYPE_ANCESTRY in ds else None
+    return _request_problem(dict(ds.attrs), n_rows, S.POSTERIOR in ds,
+                            source_format, source_files, posterior)
+
+
+def _request_problem(attrs: dict, n_rows: Optional[int], has_posterior: bool,
+                     source_format: str, source_files: Sequence[str],
+                     posterior: bool) -> Optional[str]:
+    """The checks of :func:`reuse_problem` on a store's attributes, row count and variables."""
     if attrs.get("phased"):
         return "it holds phase-corrected output, not a conversion of the source"
     n = attrs.get("n_variants")
-    if (n is None or S.HAPLOTYPE_ANCESTRY not in root
-            or int(root[S.HAPLOTYPE_ANCESTRY].shape[0]) != int(n)):
+    if n is None or n_rows is None or n_rows != int(n):
         return "it is incomplete (was its conversion interrupted?)"
     fmt = attrs.get("source_format")
     if fmt != source_format:
         return f"it was converted from {fmt!r} files, not {source_format!r}"
-    if posterior and S.POSTERIOR not in root:
+    if posterior and not has_posterior:
         return "it has no posteriors (it was built without keep_posteriors=True)"
     built = sorted(Path(f).name for f in attrs.get("source_files", []))
     wanted = sorted(Path(f).name for f in source_files)

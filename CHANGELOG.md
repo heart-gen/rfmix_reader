@@ -54,7 +54,12 @@
     to the writer whatever the caller asked for; they now replace a store
     only when the caller does). With `overwrite=True` the old store is renamed aside,
     the new one renamed into place and only then the old one deleted, so the
-    final path never holds part of a store. A scratch directory left by a
+    final path never holds part of a store; when two callers overwrite at
+    once, the last to finish provides the store, and each checks the Dataset
+    it is about to return against its own request (`dataset_reuse_problem`),
+    so a caller asking for posteriors gets an error, not a competing store
+    built without them. Overwriting a cache that other processes are reading
+    remains unsafe for those readers. A scratch directory left by a
     hard kill is removed by a later write once it is a day old.
   - `open_*` and `convert` reuse an existing store only when it is complete,
     is not phase-corrected output, comes from the same format and the same
