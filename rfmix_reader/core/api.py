@@ -56,6 +56,27 @@ def _check_reusable(path: Path, fmt: str, filemap: Dict[str, str],
         )
 
 
+def _write(parser, fmt: str, filemap: Dict[str, str], header: Header, path: Path,
+           chunk_rows: int, overwrite: bool, opts: Dict[str, object], verbose: bool) -> None:
+    """
+    Convert ``filemap`` into the store at ``path``.
+
+    Only ``overwrite`` replaces a store: without it, a store that another
+    process put at ``path`` since the caller looked (several jobs opening one
+    cold cache) is kept and checked like any existing store.
+    """
+    try:
+        write_store(
+            header, parser.iter_chunks(filemap, header, chunk_rows, **opts), path,
+            chunk_rows=chunk_rows, overwrite=overwrite, source_format=fmt, verbose=verbose,
+        )
+    except FileExistsError:
+        _check_reusable(path, fmt, filemap, opts)
+    else:
+        if not overwrite:        # the store may be another writer's that finished first
+            _check_reusable(path, fmt, filemap, opts)
+
+
 def _build_in_memory(fmt: str, filemap: Dict[str, str], header: Header,
                      chunk_rows: int, opts: Dict[str, object]) -> xr.Dataset:
     parser = get_parser(fmt)
@@ -114,10 +135,7 @@ def _open_one(fmt: str, filemap: Dict[str, str], *, cache_dir, overwrite: bool,
     header = header or parser.scan(filemap, **opts)
     if verbose:
         logger.info("Converting %s -> %s", primary_file(fmt, filemap), path)
-    write_store(
-        header, parser.iter_chunks(filemap, header, chunk_rows, **opts), path,
-        chunk_rows=chunk_rows, overwrite=True, source_format=fmt, verbose=verbose,
-    )
+    _write(parser, fmt, filemap, header, path, chunk_rows, overwrite, opts, verbose)
     return open_store(path)
 
 
@@ -263,9 +281,6 @@ def convert(
             written.append(target)
             continue
         header = header or parser.scan(filemap, **opts)
-        write_store(
-            header, parser.iter_chunks(filemap, header, chunk_rows, **opts), target,
-            chunk_rows=chunk_rows, overwrite=True, source_format=fmt, verbose=verbose,
-        )
+        _write(parser, fmt, filemap, header, target, chunk_rows, overwrite, opts, verbose)
         written.append(target)
     return written

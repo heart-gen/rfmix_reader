@@ -204,4 +204,10 @@ def concat_datasets(datasets: Sequence[xr.Dataset]) -> xr.Dataset:
         out = out.assign({GLOBAL_ANCESTRY: ga})
     out.attrs = dict(datasets[0].attrs)
     out.attrs["source_files"] = [f for d in datasets for f in d.attrs.get("source_files", [])]
+    sizes = [d.attrs.get("source_file_sizes") for d in datasets]
+    if all(isinstance(s, list) and len(s) == len(d.attrs.get("source_files", []))
+           for s, d in zip(sizes, datasets)):
+        out.attrs["source_file_sizes"] = [n for s in sizes for n in s]   # aligned with source_files
+    else:
+        out.attrs.pop("source_file_sizes", None)
     return out
