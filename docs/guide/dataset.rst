@@ -153,12 +153,15 @@ With ``cache_dir`` the readers write one Zarr v3 store per chromosome:
 Writing and reuse
 ~~~~~~~~~~~~~~~~~
 
-A store is built under a hidden ``.<chrom>.zarr.partial`` directory and
-renamed to ``<chrom>.zarr`` only when it is complete. A conversion that is
-interrupted, for example a cluster job that runs out of time, leaves no store
-behind, and the next run converts that chromosome again. With
-``overwrite=True`` the old store is replaced only once the new one is
-complete.
+A store is built in a hidden ``.<chrom>.zarr.<id>.partial`` directory, one
+per writer, and renamed to ``<chrom>.zarr`` only when it is complete. A
+conversion that is interrupted, for example a cluster job that runs out of
+time, leaves no store behind, and the next run converts that chromosome again.
+With ``overwrite=True`` the old store is replaced only once the new one is
+complete. Several jobs may open the same source into one ``cache_dir`` at
+once: each converts into its own directory, the first to finish provides the
+store and the others use it. A hidden directory left by a job that was killed
+outright is removed by a later conversion once it is a day old.
 
 When ``<cache_dir>/<chrom>.zarr`` already exists, ``open_*`` and ``convert``
 reuse it only if it:
@@ -171,11 +174,20 @@ reuse it only if it:
 - was built from the same files, by name, with the same sizes. A changed size
   means the caller was rerun; a rerun that happens to keep every size is not
   detected. Stores written before sizes were recorded skip the size check.
+  A file and its gzipped copy count as the same file, so compressing the
+  sources after the cache was built keeps it usable.
 
 Otherwise the call raises a ``ValueError`` that names the store and the
 reason, and nothing is overwritten. Pass ``overwrite=True`` (``--overwrite``
 on the CLI) to rebuild, or use another cache directory. Keeping one cache
 directory per source and format avoids most of these errors.
+
+``overwrite=True`` replaces the store for every process that uses the cache
+directory. Run it on its own: a process that still has the old store open
+lazily reads from the new one afterwards, and two overwrites at once leave
+the store of whichever finishes last, with an error for a caller whose
+request that store does not meet. :ref:`cache-troubleshooting` lists what
+each of these cases looks like and what to do about it.
 
 The pre-0.6 API
 ---------------

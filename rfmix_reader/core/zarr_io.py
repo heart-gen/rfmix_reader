@@ -5,9 +5,11 @@ A store is written once by :func:`write_store` from a parser's chunk stream
 (constant memory: one chunk in flight) and reopened lazily with
 :func:`open_store` as an :class:`xarray.Dataset` following :mod:`rfmix_reader.core.schema`.
 
-A store only appears at its final path once it is complete: it is written
-under a hidden ``.<name>.partial`` directory next to it and renamed at the
-end, so a conversion that is killed leaves no store to be reused.
+A store only appears at its final path once it is complete: each writer
+builds it in a hidden ``.<name>.<id>.partial`` directory of its own next to
+it and renames that into place at the end, so a conversion that is killed
+leaves no store to be reused and two writers of one chromosome cannot write
+into each other's files.
 :func:`reuse_problem` says whether an existing store can stand in for
 converting a given source again.
 """
@@ -15,6 +17,8 @@ from __future__ import annotations
 
 import os
 import shutil
+import time
+import uuid
 from pathlib import Path
 from typing import Iterable, Optional, Sequence
 
@@ -26,7 +30,7 @@ from ..formats.base import Chunk, Header
 from ..formats.global_ancestry import GlobalAncestryAccumulator
 from . import schema as S
 
-__all__ = ["write_store", "open_store", "store_path", "reuse_problem"]
+__all__ = ["write_store", "open_store", "store_path", "reuse_problem", "dataset_reuse_problem"]
 
 
 def store_path(cache_dir, chrom: str) -> Path:
@@ -34,14 +38,82 @@ def store_path(cache_dir, chrom: str) -> Path:
     return Path(cache_dir) / f"{chrom}.zarr"
 
 
+#: Seconds after which a scratch directory next to a store counts as abandoned.
+#: No conversion of one chromosome runs this long, so a younger one may belong
+#: to a writer that is still at work and is left alone.
+_STALE_AFTER = 24 * 3600
+
+
 def _partial_path(path: Path) -> Path:
-    """Where :func:`write_store` builds ``path`` before renaming it into place."""
-    return path.with_name(f".{path.name}.partial")
+    """A new, writer-specific directory name to build ``path`` in before renaming it into place."""
+    return path.with_name(f".{path.name}.{uuid.uuid4().hex[:12]}.partial")
 
 
-def _file_sizes(files: Iterable[str]) -> dict:
-    """``{basename: size in bytes}`` of the files that exist."""
-    return {Path(f).name: os.path.getsize(f) for f in files if os.path.isfile(f)}
+def _remove_stale_scratch(path: Path) -> None:
+    """Remove the scratch directories of ``path`` (``.partial``, ``.old``) that a killed writer left."""
+    now = time.time()
+    for p in path.parent.glob(f".{path.name}.*"):
+        if not p.name.endswith((".partial", ".old")):
+            continue
+        try:
+            if now - p.stat().st_mtime > _STALE_AFTER:
+                shutil.rmtree(p, ignore_errors=True)
+        except OSError:      # removed by another writer meanwhile
+            pass
+
+
+def _swap_in(partial: Path, path: Path, overwrite: bool) -> None:
+    """
+    Move the finished ``partial`` to ``path``, which never holds part of a store.
+
+    With ``overwrite`` an existing store is renamed aside first and deleted
+    only after the new one is in place, and ``partial`` is what ``path`` holds
+    when this returns: a store that another writer puts there between the two
+    renames is replaced as well (the last writer to finish wins).  Without
+    ``overwrite`` such a store is kept and ``partial`` is discarded.
+
+    The clean-up is in ``finally`` so that it also runs when the swap is
+    interrupted (``KeyboardInterrupt``): the old store is put back.
+    """
+    attempt = 0
+    while True:
+        old: Optional[Path] = None
+        if overwrite:
+            old = partial.with_name(f"{partial.stem}.{attempt}.old")
+            try:
+                os.rename(path, old)
+            except FileNotFoundError:
+                old = None
+        published = collided = False
+        try:
+            os.rename(partial, path)
+            published = True
+        except OSError:
+            collided = path.exists()             # another writer's store got there first
+            if not collided:
+                raise
+        finally:
+            if not published and old is not None and not path.exists():
+                os.rename(old, path)             # put the old store back
+                old = None
+            if old is not None:
+                shutil.rmtree(old, ignore_errors=True)
+            if not published and not (collided and overwrite):
+                shutil.rmtree(partial, ignore_errors=True)
+        if published or not overwrite:
+            return
+        attempt += 1                             # overwrite: replace the other writer's store too
+
+
+def _plain_name(f) -> str:
+    """Basename of ``f`` without a trailing ``.gz``: a file and its gzipped copy are one source."""
+    name = Path(f).name
+    return name[:-3] if name.endswith(".gz") else name
+
+
+def _file_sizes(files: Iterable[str]) -> list:
+    """Size in bytes of each of ``files``, in order (``-1`` for one that does not exist)."""
+    return [os.path.getsize(f) if os.path.isfile(f) else -1 for f in files]
 
 
 def _string_array(group: zarr.Group, name: str, values, dims) -> zarr.Array:
@@ -66,7 +138,9 @@ def write_store(
         Variant blocks in genomic order.
     path : str or Path
         Destination store (a directory).  With ``overwrite`` an existing store
-        is replaced only once the new one is complete.
+        is replaced only once the new one is complete, including one that
+        another writer puts at ``path`` while this one is writing.  Without
+        it, such a store is kept and this writer's copy is discarded.
     chunk_rows : int
         Zarr chunk length along ``variant``.
     source_format : str
@@ -77,18 +151,15 @@ def write_store(
     if path.exists() and not overwrite:
         raise FileExistsError(f"{path} already exists (pass overwrite=True).")
     path.parent.mkdir(parents=True, exist_ok=True)
+    _remove_stale_scratch(path)
     partial = _partial_path(path)
-    if partial.exists():
-        shutil.rmtree(partial)          # left behind by a writer that was killed
     try:
         _write_group(header, chunks, partial, path.name, chunk_rows=chunk_rows,
                      source_format=source_format, verbose=verbose)
     except BaseException:
         shutil.rmtree(partial, ignore_errors=True)
         raise
-    if path.exists():
-        shutil.rmtree(path)
-    partial.rename(path)
+    _swap_in(partial, path, overwrite)
     return path
 
 
@@ -193,34 +264,61 @@ def reuse_problem(path, source_format: str, source_files: Sequence[str], *,
 
     The store must not hold phase-corrected output, must be complete (its
     ``n_variants`` attribute, written last, matches its rows), must come from
-    the same format and the same set of files (by name), and must hold
-    posteriors when ``posterior`` is asked for.  A source file whose size
-    differs from the one recorded at conversion has changed since; stores
-    written before sizes were recorded skip that last check.
+    the same format and the same set of files (by name; ``x.tsv`` and
+    ``x.tsv.gz`` are the same file), and must hold posteriors when
+    ``posterior`` is asked for.  A source file whose size differs from the one
+    recorded at conversion has changed since; stores written before sizes were
+    recorded, and files compressed or decompressed since, skip that last check.
     """
     try:
         root = zarr.open_group(str(path), mode="r")
     except Exception as e:  # not a Zarr group at all
         return f"it is not a readable Zarr store ({e})"
-    attrs = dict(root.attrs)
+    n_rows = (int(root[S.HAPLOTYPE_ANCESTRY].shape[0])
+              if S.HAPLOTYPE_ANCESTRY in root else None)
+    return _request_problem(dict(root.attrs), n_rows, S.POSTERIOR in root,
+                            source_format, source_files, posterior)
+
+
+def dataset_reuse_problem(ds: xr.Dataset, source_format: str, source_files: Sequence[str], *,
+                          posterior: bool = False) -> Optional[str]:
+    """
+    :func:`reuse_problem` for a Dataset already opened from a store.
+
+    A store can be replaced by another process between a check of its path
+    and opening it; checking the opened Dataset tests what the caller is
+    actually given.
+    """
+    n_rows = int(ds.sizes[S.VARIANT]) if S.HAPLOTYPE_ANCESTRY in ds else None
+    return _request_problem(dict(ds.attrs), n_rows, S.POSTERIOR in ds,
+                            source_format, source_files, posterior)
+
+
+def _request_problem(attrs: dict, n_rows: Optional[int], has_posterior: bool,
+                     source_format: str, source_files: Sequence[str],
+                     posterior: bool) -> Optional[str]:
+    """The checks of :func:`reuse_problem` on a store's attributes, row count and variables."""
     if attrs.get("phased"):
         return "it holds phase-corrected output, not a conversion of the source"
     n = attrs.get("n_variants")
-    if (n is None or S.HAPLOTYPE_ANCESTRY not in root
-            or int(root[S.HAPLOTYPE_ANCESTRY].shape[0]) != int(n)):
+    if n is None or n_rows is None or n_rows != int(n):
         return "it is incomplete (was its conversion interrupted?)"
     fmt = attrs.get("source_format")
     if fmt != source_format:
         return f"it was converted from {fmt!r} files, not {source_format!r}"
-    if posterior and S.POSTERIOR not in root:
+    if posterior and not has_posterior:
         return "it has no posteriors (it was built without keep_posteriors=True)"
     built = sorted(Path(f).name for f in attrs.get("source_files", []))
     wanted = sorted(Path(f).name for f in source_files)
-    if built != wanted:
+    if sorted(map(_plain_name, built)) != sorted(map(_plain_name, wanted)):
         return f"it was built from {built}, not {wanted}"
-    sizes = attrs.get("source_file_sizes") or {}
-    now = _file_sizes(source_files)
-    changed = [f for f in wanted if f in sizes and f in now and now[f] != sizes[f]]
+    sizes = attrs.get("source_file_sizes")
+    if not isinstance(sizes, list) or len(sizes) != len(built):
+        sizes = []                               # not recorded by the version that wrote it
+    recorded = dict(zip((Path(f).name for f in attrs.get("source_files", [])), sizes))
+    now = dict(zip((Path(f).name for f in source_files), _file_sizes(source_files)))
+    changed = [f for f in wanted
+               if recorded.get(f, -1) >= 0 and now[f] >= 0 and now[f] != recorded[f]]
     if changed:
         return f"{', '.join(changed)} changed since it was built"
     return None

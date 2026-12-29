@@ -19,7 +19,9 @@ Build and inspect the Zarr cache, and export LoGicAl bundles.
 
 ``convert`` prints the paths of the stores it wrote or reused, and exits
 with an error when an existing store does not match the request (see the
-reuse rules in :ref:`the-cache`). ``export-logical`` prints one bundle directory per
+reuse rules in :ref:`the-cache`; :ref:`cache-troubleshooting` explains each
+error). ``--overwrite`` replaces the store for every process that uses the
+directory: run it when no other job is reading the cache. ``export-logical`` prints one bundle directory per
 chromosome.
 
 .. argparse::

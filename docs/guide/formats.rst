@@ -43,7 +43,10 @@ Common keyword arguments of ``open_rfmix``, ``open_flare``, ``open_simu`` and
     ``.msp.tsv`` and small inputs. See :ref:`the-cache`.
 ``overwrite``
     Rebuild a store that already exists. The default reuses it if it matches
-    the request, and raises an error otherwise (see :ref:`the-cache`).
+    the request, and raises an error otherwise (see :ref:`the-cache`). A
+    rebuild replaces the store for every process that uses the directory, so
+    run it only when no other job is reading the cache
+    (:ref:`overwrite-in-use`).
 ``chunk_rows``
     Rows per parsing chunk, which is also the Zarr chunk length along
     ``variant`` (default 10,000). See :doc:`performance`.

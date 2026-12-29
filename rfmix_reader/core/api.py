@@ -23,7 +23,9 @@ import xarray as xr
 from ..formats.discover import discover, get_parser, primary_file
 from ..formats.base import Header, chrom_label_from_path
 from . import schema as S
-from .zarr_io import open_store, reuse_problem, store_path, write_store
+from .zarr_io import (
+    dataset_reuse_problem, open_store, reuse_problem, store_path, write_store,
+)
 
 __all__ = ["open_rfmix", "open_flare", "open_simu", "open_local_ancestry", "convert"]
 
@@ -44,16 +46,62 @@ def _chrom_label(fmt: str, filemap: Dict[str, str], header: Header) -> str:
     return label
 
 
-def _check_reusable(path: Path, fmt: str, filemap: Dict[str, str],
-                    opts: Dict[str, object]) -> None:
-    """Raise unless the existing store at ``path`` can stand in for converting ``filemap``."""
-    problem = reuse_problem(path, fmt, sorted(filemap.values()),
-                            posterior=bool(opts.get("keep_posteriors")))
-    if problem:
+def _refuse(path: Path, problem: Optional[str], overwrite: bool) -> None:
+    """Raise when ``problem`` says the store at ``path`` does not match the request."""
+    if not problem:
+        return
+    if overwrite:        # this call wrote the store, so what is there now is someone else's
         raise ValueError(
-            f"Cannot reuse {path}: {problem}. Pass overwrite=True (--overwrite) to "
-            "rebuild it, or use another cache_dir."
+            f"{path} was replaced by another process while it was being rebuilt, and "
+            f"cannot be used: {problem}. Run one overwrite at a time per cache_dir."
         )
+    raise ValueError(
+        f"Cannot reuse {path}: {problem}. Pass overwrite=True (--overwrite) to "
+        "rebuild it, or use another cache_dir."
+    )
+
+
+def _check_reusable(path: Path, fmt: str, filemap: Dict[str, str],
+                    opts: Dict[str, object], overwrite: bool = False) -> None:
+    """Raise unless the existing store at ``path`` can stand in for converting ``filemap``."""
+    _refuse(path, reuse_problem(path, fmt, sorted(filemap.values()),
+                                posterior=bool(opts.get("keep_posteriors"))), overwrite)
+
+
+def _open_checked(path: Path, fmt: str, filemap: Dict[str, str],
+                  opts: Dict[str, object], overwrite: bool = False) -> xr.Dataset:
+    """
+    Open the store at ``path`` and check the Dataset itself against the request.
+
+    Checking the path first is not enough: another process may replace the
+    store between that check and the open.
+    """
+    ds = open_store(path)
+    _refuse(path, dataset_reuse_problem(ds, fmt, sorted(filemap.values()),
+                                        posterior=bool(opts.get("keep_posteriors"))), overwrite)
+    return ds
+
+
+def _write(parser, fmt: str, filemap: Dict[str, str], header: Header, path: Path,
+           chunk_rows: int, overwrite: bool, opts: Dict[str, object], verbose: bool) -> None:
+    """
+    Convert ``filemap`` into the store at ``path``.
+
+    Only ``overwrite`` replaces a store: without it, a store that another
+    process put at ``path`` since the caller looked (several jobs opening one
+    cold cache) is kept.  Either way the store at ``path`` is checked against
+    the request afterwards, because it need not be the one written here: it
+    may be the store that was kept, or one that a concurrent ``overwrite`` put
+    there since.
+    """
+    try:
+        write_store(
+            header, parser.iter_chunks(filemap, header, chunk_rows, **opts), path,
+            chunk_rows=chunk_rows, overwrite=overwrite, source_format=fmt, verbose=verbose,
+        )
+    except FileExistsError:      # another process converted it since the caller looked
+        pass
+    _check_reusable(path, fmt, filemap, opts, overwrite)
 
 
 def _build_in_memory(fmt: str, filemap: Dict[str, str], header: Header,
@@ -109,16 +157,13 @@ def _open_one(fmt: str, filemap: Dict[str, str], *, cache_dir, overwrite: bool,
         _check_reusable(path, fmt, filemap, opts)
         if verbose:
             logger.info("Opening cached %s", path)
-        return open_store(path)
+        return _open_checked(path, fmt, filemap, opts)
 
     header = header or parser.scan(filemap, **opts)
     if verbose:
         logger.info("Converting %s -> %s", primary_file(fmt, filemap), path)
-    write_store(
-        header, parser.iter_chunks(filemap, header, chunk_rows, **opts), path,
-        chunk_rows=chunk_rows, overwrite=True, source_format=fmt, verbose=verbose,
-    )
-    return open_store(path)
+    _write(parser, fmt, filemap, header, path, chunk_rows, overwrite, opts, verbose)
+    return _open_checked(path, fmt, filemap, opts, overwrite)
 
 
 def _open_format(fmt: str, path: str, *, chrom, cache_dir, overwrite, chunk_rows,
@@ -263,9 +308,6 @@ def convert(
             written.append(target)
             continue
         header = header or parser.scan(filemap, **opts)
-        write_store(
-            header, parser.iter_chunks(filemap, header, chunk_rows, **opts), target,
-            chunk_rows=chunk_rows, overwrite=True, source_format=fmt, verbose=verbose,
-        )
+        _write(parser, fmt, filemap, header, target, chunk_rows, overwrite, opts, verbose)
         written.append(target)
     return written

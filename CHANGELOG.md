@@ -45,20 +45,34 @@
   stores (the `.msp` data), and `keep_posteriors=True` on a store built
   without posteriors (`posterior` is `None`). Rerunning the caller into the
   same directory also kept returning the old calls.
-  - `write_store` builds each store under a hidden `.<chrom>.zarr.partial`
-    directory and renames it into place when complete, so an interrupted
-    conversion leaves no store; a partial directory left by a hard kill is
-    removed by the next write. With `overwrite=True` the old store is replaced
-    only once the new one is complete.
+  - `write_store` builds each store in a hidden `.<chrom>.zarr.<id>.partial`
+    directory of its own and renames it into place when complete, so an
+    interrupted conversion leaves no store. Two processes converting the same
+    chromosome into one `cache_dir` (a job array on a cold cache) each write
+    their own directory; the first to finish provides the store and the other
+    discards its copy (`open_*` and `convert` used to pass `overwrite=True`
+    to the writer whatever the caller asked for; they now replace a store
+    only when the caller does). With `overwrite=True` the old store is renamed aside,
+    the new one renamed into place and only then the old one deleted, so the
+    final path never holds part of a store; when two callers overwrite at
+    once, the last to finish provides the store, and each checks the Dataset
+    it is about to return against its own request (`dataset_reuse_problem`),
+    so a caller asking for posteriors gets an error, not a competing store
+    built without them. Overwriting a cache that other processes are reading
+    remains unsafe for those readers. A scratch directory left by a
+    hard kill is removed by a later write once it is a day old.
   - `open_*` and `convert` reuse an existing store only when it is complete,
     is not phase-corrected output, comes from the same format and the same
     source files (by name, with the sizes now recorded at conversion in
-    `source_file_sizes`), and has posteriors when they are asked for;
+    `source_file_sizes`, a list in the order of `source_files`), and has
+    posteriors when they are asked for;
     otherwise they raise a `ValueError` naming the store and the reason, and
     overwrite nothing (`rfmix-reader convert` exits with that error). The
-    check is `core.zarr_io.reuse_problem`. Stores written before sizes were
-    recorded skip the size check, and a rerun that keeps every file size is
-    not detected.
+    check is `core.zarr_io.reuse_problem`. A file and its gzipped copy are
+    the same source: compressing `.fb.tsv` after the cache was built keeps
+    the cache usable (the size check is skipped for that file). Stores
+    written before sizes were recorded skip the size check, and a rerun that
+    keeps every file size is not detected.
 
 ## 0.8.0
 

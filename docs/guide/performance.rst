@@ -39,6 +39,9 @@ When to cache
 - An in-memory open is fine for a one-off look at ``.msp.tsv``.
 - Cache once per source and format, then pass the directory around. See the
   reuse rule in :ref:`the-cache`.
+- Build first, read afterwards. Analysis sessions and jobs open the finished
+  cache with ``open_local_ancestry`` (or the same ``open_*`` call, which
+  reuses it); ``overwrite=True`` is for a rebuild while nothing reads it.
 
 Chunk size
 ----------
@@ -110,6 +113,20 @@ Afterwards ``open_local_ancestry("la_cache_fb/")`` sees every chromosome. The
 same pattern works for ``export-logical --chrom`` and
 ``phase_rfmix_chromosome_to_zarr``. For haptools, give each job
 ``--threads`` (``n_threads=``) equal to its CPU allocation.
+
+Sharing one cache directory between jobs:
+
+- Jobs may also build the cache implicitly. If every task of an array calls
+  ``open_rfmix(..., cache_dir="la_cache_fb/")`` on an empty directory, each
+  converts into a directory of its own, the first to finish provides the
+  store, and the rest use it. The work is repeated but the result is right;
+  a separate ``convert`` step avoids the repetition.
+- Any number of jobs may read a finished cache at the same time.
+- Do not pass ``overwrite=True`` (``--overwrite``) while other jobs use the
+  directory, and do not put it in a script that many jobs run. A job that
+  already has the store open keeps reading from the path, which then holds
+  the new store (:ref:`overwrite-in-use`). To rebuild a cache that is in use,
+  convert into a new directory and switch new jobs to it.
 
 Operation-specific knobs
 ------------------------
