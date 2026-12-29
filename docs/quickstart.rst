@@ -114,7 +114,7 @@ The same conversion from the shell:
    request: same format and source files, posteriors if asked for, and a
    complete write. Otherwise ``open_rfmix`` raises an error naming the
    reason; pass ``overwrite=True`` or use a fresh directory. See
-   :ref:`the-cache`.
+   :ref:`the-cache`, and :ref:`cache-troubleshooting` for each error.
 
 Query positions
 ---------------

@@ -186,7 +186,8 @@ directory per source and format avoids most of these errors.
 directory. Run it on its own: a process that still has the old store open
 lazily reads from the new one afterwards, and two overwrites at once leave
 the store of whichever finishes last, with an error for a caller whose
-request that store does not meet.
+request that store does not meet. :ref:`cache-troubleshooting` lists what
+each of these cases looks like and what to do about it.
 
 The pre-0.6 API
 ---------------

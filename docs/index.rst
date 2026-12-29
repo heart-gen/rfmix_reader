@@ -65,6 +65,7 @@ What it gives you:
 
    cli
    api
+   troubleshooting
    migration
    changelog
 
